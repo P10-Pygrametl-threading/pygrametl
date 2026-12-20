@@ -53,11 +53,3 @@ jobs:
     - name: Install wheel
       run: pip install pygrametl-2.9-py3-none-any.whl --force-reinstall
       working-directory: dist
-
-    - name: Jython Imports
-      shell: bash
-      run: |
-        curl -O https://repo1.maven.org/maven2/org/python/jython-standalone/2.7.4/jython-standalone-2.7.4.jar
-        export JYTHONPATH=$(python -c "import site; print(site.getsitepackages()[0])")
-        # pygrametl.drawntabletesting uses sqlite3 heavily and was not developed with Python 2.7 support in mind.
-        java -jar jython-standalone-2.7.4.jar -c "import pygrametl; import pygrametl.aggregators; import pygrametl.datasources; import pygrametl.FIFODict; import pygrametl.JDBCConnectionWrapper; import pygrametl.jythonmultiprocessing; import pygrametl.parallel; import pygrametl.steps; import pygrametl.tables"

@@ -4,9 +4,7 @@ Install Guide
 =============
 Installing pygrametl is fairly simple, mainly due to the package having no
 mandatory dependencies. This guide contains all the information needed to
-install and use the package with CPython. pygrametl also partially supports
-the JVM-based Python implementation Jython. For more information about using
-pygrametl with Jython see :ref:`jython`.
+install and use the package with CPython.
 
 Installing a Python Implementation
 ----------------------------------
@@ -15,15 +13,7 @@ Currently, pygrametl officially supports the following implementations (other
 implementations like `PyPy <https://www.pypy.org/>`__ and `IronPython
 <https://ironpython.net/>`__ might also work):
 
-* `Jython <http://www.jython.org/>`__, version 2.7 or above
-* `Python 2 <http://www.python.org/>`__, version 2.7 or above
 * `Python 3 <http://www.python.org/>`__, version 3.4 or above
-
-.. warning::
-    As Python 2 is no longer being `maintained
-    <https://www.python.org/doc/sunset-python-2/>`_ support for it will slowly
-    be reduced as we continue to develop pygrametl. Currently, :mod:`.dttr` is
-    the only pygrametl module that requires Python 3 (version 3.4 or above).
 
 After a Python implementation has been installed and added to the system's
 path, it can be run from either the command prompt in Windows or the shell in
@@ -99,12 +89,9 @@ the following command. ::
 
 Before Python can import the modules, the pygrametl package must be added to
 :attr:`.sys.path`. This can be done manually in your Python programs, by setting
-``PYTHONPATH`` if CPython is used, or by setting ``JYTHONPATH`` if Jython is
-used. More information about how `CPython
-<http://docs.python.org/3/tutorial/modules.html#the-module-search-path>`__ and
-`Jython
-<https://jython.readthedocs.io/en/latest/ModulesPackages/#module-search-path-compilation-and-loading>`__
-locate modules can be found in the two links provided.
+``PYTHONPATH``. More information about how `CPython
+<http://docs.python.org/3/tutorial/modules.html#the-module-search-path>`__
+locates modules can be found in the link provided.
 
 Verifying Installation
 ----------------------
@@ -120,13 +107,12 @@ pygrametl``. ::
     >>>
 
 If this fails with the message ``ImportError: No module named pygrametl`` then
-verify that the install location of the package is included in either the
-environment variable, ``PYTHONPATH`` if CPython is used, or the environment
-variable ``JYTHONPATH`` if Jython is used. By including the location of
-pygrametl in these variables, it is available to all instances of that Python
-implementation just like any built-in Python package. As an alternative, the
-path to pygrametl can be set on a program to program basis, by adding the path
-of pygrametl to :attr:`.sys.path`, before importing the package in your code.
+verify that the install location of the package is included in the
+environment variable ``PYTHONPATH``. By including the location of pygrametl in
+this variable, it is available to all instances of that Python implementation
+just like any built-in Python package. As an alternative, the path to
+pygrametl can be set on a program-to-program basis, by adding the path of
+pygrametl to :attr:`.sys.path`, before importing the package in your code.
 
 .. code-block:: python
 

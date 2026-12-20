@@ -34,5 +34,5 @@ ignore = [
   "DTZ001", "DTZ006", "DTZ005", "DTZ011", # Timezone.
   "N999", # Preserve module names for compatibility.
   "B006", "B008", "RUF012", "SIM115", # Make code more complex.
-  "B026", "UP004", "UP028", "UP031", "UP032", "UP036", # Jython.
+  "UP028", "UP031", "UP032", # Keep existing code style.
 ]

@@ -11,9 +11,8 @@ with each other without interrupting the main process. Tables can also be
 partitioned so operations on large tables can be performed by multiple
 processes. Both decoupled tables and partitioning tables can be found in the
 :mod:`.tables` module. To support database connections from multiple decoupled
-tables any :class:`.ConnectionWrapper` and :class:`.JDBCConnectionWrapper` must
-be wrapped by the function :func:`.shareconnectionwrapper` before being used by
-multiple decoupled tables.
+tables any :class:`.ConnectionWrapper` must be wrapped by the function
+:func:`.shareconnectionwrapper` before being used by multiple decoupled tables.
 
 pygrametl also provides abstractions for running functions in parallel. The
 decorator :func:`.splitpoint` can be used to annotate functions that should run
@@ -26,23 +25,16 @@ given to the first function, then the second, and so forth. This also means the
 passed row must be modified as the functions return values are ignored.
 
 .. note::
-   pygrametl supports executing parallel ETL flows using CPython (only on
-   platforms that start new processes using `fork
-   <https://docs.python.org/3/library/multiprocessing.html#contexts-and-start-methods>`__)
-   or `Jython <http://www.jython.org/>`__. The method used by CPython to start a
-   process can be determined using :func:`.multiprocessing.get_start_method`.
-   Unix-like operating systems generally use `fork` by default, but some must be
-   configured to use `fork` through :func:`.multiprocessing.set_start_method`.
-   Microsoft Windows does not support `fork`, thus a Unix-like environment must
-   be installed, e.g., using `Windows Subsystem for Linux
+   pygrametl supports executing parallel ETL flows on platforms that start new
+   processes using `fork
+   <https://docs.python.org/3/library/multiprocessing.html#contexts-and-start-methods>`__.
+   The method used by CPython to start a process can be determined using
+   :func:`.multiprocessing.get_start_method`. Unix-like operating systems
+   generally use `fork` by default, but some must be configured to use `fork`
+   through :func:`.multiprocessing.set_start_method`. Microsoft Windows does
+   not support `fork`, thus a Unix-like environment must be installed, e.g.,
+   using `Windows Subsystem for Linux
    <https://learn.microsoft.com/en-us/windows/wsl/>`__.
-
-Due to CPython's `GIL <https://wiki.python.org/moin/GlobalInterpreterLock>`__,
-Jython should be used to run ETL flows that use pygrametl parallel constructs.
-This is because Jython allows threads to be used for parallel processing, while
-it is necessary to use processes in CPython. Thus the term process is used to
-denote a process or a thread, depending on the Python implementation in
-question. For more information on using pygrametl on Jython, see :ref:`jython`.
 
 
 ProcessSource
@@ -54,16 +46,15 @@ Python iterator. For more information about data sources see :ref:`datasources`.
 
 .. code-block:: python
 
+    from pygrametl import ConnectionWrapper
     from pygrametl.tables import FactTable, CachedDimension
     from pygrametl.datasources import CSVSource, ProcessSource, \
 	    TransformingSource
-    from pygrametl.JDBCConnectionWrapper import JDBCConnectionWrapper
 
-    # JDBC and Jython are used as threads usually provide better performance
-    import java.sql.DriverManager
-    jconn = java.sql.DriverManager.getConnection(
-	"jdbc:postgresql://localhost/dw?user=dwuser&password=dwpass")
-    conn = JDBCConnectionWrapper(jdbcconn=jconn)
+    import psycopg2
+    pgconn = psycopg2.connect(
+	"host='localhost' dbname='dw' user='dwuser' password='dwpass'")
+    conn = ConnectionWrapper(connection=pgconn)
 
     factTable = FactTable(
 	name='facttable',
@@ -80,7 +71,7 @@ Python iterator. For more information about data sources see :ref:`datasources`.
     # A set of computational expensive functions are needed to transform the
     # facts before they can be inserted into the fact table. Each function must
     # be defined as func(row) so a TransformationSource can combine them before
-    # they are passed to ProcessSource and run in another thread
+    # they are passed to ProcessSource and run in another process
     def convertReals(row):
 	# Converting a string encoding of a float to an integer must be done in
 	# two steps, first it must be converted to a float and then to an integer
@@ -94,13 +85,13 @@ Python iterator. For more information about data sources see :ref:`datasources`.
     # In the transformation we use three data sources to retrieve rows from
     # sales.csv, first CSVSource to read the csv file, then
     # TransformationSource to transform the rows, and lastly ProcessSource to
-    # do both the reading and transformation in another thread
+    # do both the reading and transformation in another process
     sales = CSVSource(f=open('sales.csv'), delimiter=',')
     transSales = TransformingSource(sales, convertReals, trimProductname)
     salesProcess = ProcessSource(transSales)
 
     # While the list of sales are being read and transformed by the spawned
-    # thread, the main thread is occupied with pre-loading the product dimension
+    # process, the main process is occupied with pre-loading the product dimension
     # with data from product.csv
     products = CSVSource(f=open('product.csv'), delimiter=',')
     for row in products:
@@ -146,27 +137,26 @@ database instead.
 
 .. code-block:: python
 
+    from pygrametl import ConnectionWrapper
     from pygrametl.datasources import CSVSource
     from pygrametl.tables import FactTable, CachedDimension,\
 	 DecoupledDimension, DecoupledFactTable
-    from pygrametl.JDBCConnectionWrapper import JDBCConnectionWrapper
     from pygrametl.parallel import shareconnectionwrapper
 
     # The data is read from a csv file
     inputdata = CSVSource(f=open('sales.csv', 'r'), delimiter=',')
 
-    # JDBC and Jython are used as threads usually provide better performance
-    import java.sql.DriverManager
-    jconn = java.sql.DriverManager.getConnection(
-	"jdbc:postgresql://localhost/dw?user=dwuser&password=dwpass")
+    import psycopg2
+    pgconn = psycopg2.connect(
+	"host='localhost' dbname='dw' user='dwuser' password='dwpass'")
 
     # The connection wrapper is itself wrapped in a SharedConnectionClient,
     # so it can be shared by multiple decoupled tables in a safe manner
-    conn = JDBCConnectionWrapper(jdbcconn=jconn)
+    conn = ConnectionWrapper(connection=pgconn)
     shrdconn = shareconnectionwrapper(targetconnection=conn)
 
-    # The product dimension is decoupled and runs in a separate thread allowing
-    # it to be accessed by other decoupled tables without using the main thread
+    # The product dimension is decoupled and runs in a separate process allowing
+    # it to be accessed by other decoupled tables without using the main process
     productDimension = DecoupledDimension(
 	CachedDimension(
 	    name='product',
@@ -181,7 +171,7 @@ database instead.
 
     # The fact table is also decoupled in order to consume the values returned
     # from the methods called on the product dimension without blocking the main
-    # thread while waiting for the database. Thus allowing the main thread to
+    # process while waiting for the database. Thus allowing the main process to
     # perform other operations needed before a full fact is ready
     factTable = DecoupledFactTable(
 	FactTable(
@@ -230,22 +220,24 @@ An example of such a function is the bulk loader used for pygrametl's
 
 .. code-block:: python
 
-    from pygrametl.JDBCConnectionWrapper import JDBCConnectionWrapper
+    from pygrametl import ConnectionWrapper
     from pygrametl.parallel import shareconnectionwrapper
 
-    # JDBC and Jython are used as threads usually provide better performance
-    import java.sql.DriverManager
-    jconn = java.sql.DriverManager.getConnection(
-	"jdbc:postgresql://localhost/dw?user=dwuser&password=dwpass")
+    import psycopg2
+    pgconn = psycopg2.connect(
+	"host='localhost' dbname='dw' user='dwuser' password='dwpass'")
 
 
-    # A user-defined function that can bulk load data into PostgreSQL over JDBC
+    # A user-defined function that can bulk load data into PostgreSQL with
+    # psycopg2
     def bulkloader(name, attributes, fieldsep, rowsep, nullval, filehandle):
-	global jconn
-	copymgr = jconn.getCopyAPI()
-	sql = "COPY %s(%s) FROM STDIN WITH DELIMITER '%s'" % \
-	      (name, ', '.join(attributes), fieldsep)
-	copymgr.copyIn(sql, filehandle)
+	global pgconn
+	cursor = pgconn.cursor()
+	cursor.copy_expert(
+	    "COPY %s(%s) FROM STDIN WITH (FORMAT csv, DELIMITER '%s', NULL '%s')"
+	    % (name, ', '.join(attributes), fieldsep, nullval),
+	    filehandle,
+	)
 
 
     # The connection wrapper is itself wrapped in a SharedConnectionClient so it
@@ -253,7 +245,7 @@ An example of such a function is the bulk loader used for pygrametl's
     # bulkloader is given to shareconnectionwrapper so the shared connection
     # wrapper can ensure that the bulk loading function is synchronized with
     # the decoupled tables using the shared connection wrapper
-    conn = JDBCConnectionWrapper(jdbcconn=jconn)
+    conn = ConnectionWrapper(connection=pgconn)
     scw = shareconnectionwrapper(targetconnection=conn, userfuncs=[bulkloader])
 
 Partitioning Tables
@@ -276,23 +268,22 @@ unique despite being assigned by separate processes.
 
 .. code-block:: python
 
+    from pygrametl import ConnectionWrapper
     from pygrametl.datasources import CSVSource
     from pygrametl.tables import FactTable, CachedDimension, \
 	DecoupledDimension, DecoupledFactTable, DimensionPartitioner
     from pygrametl.parallel import shareconnectionwrapper, \
 	getsharedsequencefactory
-    from pygrametl.JDBCConnectionWrapper import JDBCConnectionWrapper
 
     sales = CSVSource(f=open('sales.csv', 'r'), delimiter=',')
 
-    # JDBC and Jython are used as threads usually provide better performance
-    import java.sql.DriverManager
-    jconn = java.sql.DriverManager.getConnection(
-	"jdbc:postgresql://localhost/dw?user=dwuser&password=dwpass")
+    import psycopg2
+    pgconn = psycopg2.connect(
+	"host='localhost' dbname='dw' user='dwuser' password='dwpass'")
 
     # The connection wrapper is itself wrapped in a SharedConnectionClient,
     # so it can be shared by multiple decoupled tables in a safe manner
-    conn = JDBCConnectionWrapper(jdbcconn=jconn)
+    conn = ConnectionWrapper(connection=pgconn)
     shrdconn = shareconnectionwrapper(targetconnection=conn)
 
     # A sharedsequencefactory is created which provides values starting at zero.
@@ -393,19 +384,18 @@ points up to that point.
 
 .. code-block:: python
 
+    from pygrametl import ConnectionWrapper
     from pygrametl.tables import FactTable
     from pygrametl.datasources import CSVSource
     from pygrametl.parallel import splitpoint, endsplits
-    from pygrametl.JDBCConnectionWrapper import JDBCConnectionWrapper
 
     sales = CSVSource(f=open('sales.csv', 'r'), delimiter=',')
 
-    # JDBC and Jython are used as threads usually provide better performance
-    import java.sql.DriverManager
-    jconn = java.sql.DriverManager.getConnection(
-	"jdbc:postgresql://localhost/dw?user=dwuser&password=dwpass")
+    import psycopg2
+    pgconn = psycopg2.connect(
+	"host='localhost' dbname='dw' user='dwuser' password='dwpass'")
 
-    conn = JDBCConnectionWrapper(jdbcconn=jconn)
+    conn = ConnectionWrapper(connection=pgconn)
 
     factTable = FactTable(
 	name='facttable',
@@ -414,33 +404,33 @@ points up to that point.
 	)
 
 
-    # Five threads are created to run this function, so five rows can be
-    # transformed at the same time. If no threads are available, the row
-    # is added to a queue and transformed when a thread becomes idle
+    # Five processes are created to run this function, so five rows can be
+    # transformed at the same time. If no processes are available, the row
+    # is added to a queue and transformed when a process becomes idle
     @splitpoint(instances=5)
     def performExpensiveTransformations(row):
 	# Do some (expensive) transformations...
 
-	# As multiple threads perform the operation inside this function. a second
+	# As multiple processes perform the operation inside this function, a second
 	# function must be created to synchronize inserting rows into the database
 	insertRowIntoData(row)
 
 
     # The function is annotated with an argument-free splitpoint, so its argument
-    # becomes one, thereby specifying that this function should run in one thread
+    # becomes one, thereby specifying that this function should run in one process
     @splitpoint
     def insertRowIntoData(row):
 	factTable.insert(row)
 
 
-    # The CSV file is read by the main thread, then each row is transformed by
-    # one of five threads, before being added to the database by a sixth thread
+    # The CSV file is read by the main process, then each row is transformed by
+    # one of five processes, before being added to the database by a sixth process
     for row in sales:
 	performExpensiveTransformations(row)
 
     # To ensure that all splitpoint annotated functions are finished before
     # the ETL flow is terminated, the function endsplits must be called as it
-    # joins all the threads created by splitpoints up to this point
+    # joins all the processes created by splitpoints up to this point
     endsplits()
     conn.commit()
     conn.close()
@@ -464,9 +454,10 @@ the split function's returned values will be added.
 
 .. code-block:: python
 
+    from multiprocessing import Queue
+
     from pygrametl.datasources import CSVSource
     from pygrametl.parallel import splitpoint, endsplits
-    from pygrametl.jythonmultiprocessing import Queue
 
     queue = Queue()
     sales = CSVSource(f=open('sales.csv', 'r'), delimiter=',')
@@ -525,17 +516,16 @@ and not as single values to reduce the overhead of synchronization.
 
 .. code-block:: python
 
+    from pygrametl import ConnectionWrapper
     from pygrametl.tables import Dimension
     from pygrametl.datasources import CSVSource
     from pygrametl.parallel import splitpoint, endsplits, createflow
-    from pygrametl.JDBCConnectionWrapper import JDBCConnectionWrapper
 
-    # JDBC and Jython are used as threads usually provide better performance
-    import java.sql.DriverManager
-    jconn = java.sql.DriverManager.getConnection(
-	"jdbc:postgresql://localhost/dw?user=dwuser&password=dwpass")
+    import psycopg2
+    pgconn = psycopg2.connect(
+	"host='localhost' dbname='dw' user='dwuser' password='dwpass'")
 
-    conn = JDBCConnectionWrapper(jdbcconn=jconn)
+    conn = ConnectionWrapper(connection=pgconn)
 
     products = CSVSource(f=open('product.csv', 'r'), delimiter=',')
 

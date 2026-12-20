@@ -53,7 +53,7 @@ def connectionwrapper(connection=None):
     return cw
 
 
-class Table(object):
+class Table:
     """A class representing a concrete database table.
 
     Note that the asserts assume that the Table instance and the database
@@ -671,7 +671,7 @@ class Table(object):
             return str(e)
 
 
-class Variable(object):
+class Variable:
     __all = {}
 
     def __init__(self, definition, prefix, origin, row, column, column_name):

@@ -1,4 +1,3 @@
 include CHANGELOG.rst
-recursive-include pygrametl/jythonsupport *
 recursive-include docs *
 prune docs/_build
