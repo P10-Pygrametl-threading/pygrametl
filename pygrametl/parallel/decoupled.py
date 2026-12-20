@@ -32,7 +32,7 @@ from .future_result import FutureResult
 from .helper import _getexcepthook, multiprocessing
 
 
-class Decoupled(object):
+class Decoupled:
     __instances = []
 
     def __init__(

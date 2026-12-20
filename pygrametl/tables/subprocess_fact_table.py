@@ -24,14 +24,13 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-import sys
 from subprocess import PIPE, Popen
 from time import sleep
 
 import pygrametl
 
 
-class SubprocessFactTable(object):
+class SubprocessFactTable:
     """Class for addition of facts to a subprocess.
 
     The subprocess can, e.g., be a logger or bulkloader. Reads are not
@@ -121,9 +120,5 @@ class SubprocessFactTable(object):
             self.process.wait()
 
     def _decoupling(self):
-        """Raise a TypeError to avoid decoupling (does not happen in Jython)"""
-        if sys.platform.startswith("java"):
-            # In Jython, we use threads for decoupling and we do not have
-            # to prevent it.
-            return
+        """Raise a TypeError to avoid decoupling."""
         raise TypeError("A SubProcessFactTable cannot be decoupled")

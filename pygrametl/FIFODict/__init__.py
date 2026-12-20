@@ -24,7 +24,6 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-from .fifo_dict_deque import FIFODictDeque as FIFODictDeque
 from .fifo_dict_ordered_dict import FIFODictOrderedDict
 
 __all__ = ["FIFODict"]

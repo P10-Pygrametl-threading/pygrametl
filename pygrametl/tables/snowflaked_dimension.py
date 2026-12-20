@@ -30,7 +30,7 @@ from .dimension import Dimension
 # row[somedim.key] = someval.
 
 
-class SnowflakedDimension(object):
+class SnowflakedDimension:
     """A class for accessing a snowflaked dimension spanning several tables
     in the underlying database. Lookups and inserts are then automatically
     spread out over the relevant tables while the programmer only needs

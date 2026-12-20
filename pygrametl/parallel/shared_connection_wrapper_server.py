@@ -29,7 +29,7 @@ import sys
 from .helper import _getexcepthook
 
 
-class SharedConnectionWrapperServer(object):
+class SharedConnectionWrapperServer:
     """Manage access to a shared ConnectionWrapper.
 
     Users should not create a SharedConnectionWrapperServer directly, but

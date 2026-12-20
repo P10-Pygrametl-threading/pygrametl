@@ -25,7 +25,7 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-class FilteringSource(object):
+class FilteringSource:
     """A source that applies a filter to another source"""
 
     def __init__(self, source, filter=bool):

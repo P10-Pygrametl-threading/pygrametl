@@ -24,10 +24,8 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-import pygrametl
 
-
-class UnpivotingSource(object):
+class UnpivotingSource:
     """A source that transforms rows from wide to long format."""
 
     def __init__(
@@ -55,11 +53,11 @@ class UnpivotingSource(object):
         """
         self.__source = source
 
-        if type(keyatts) in pygrametl._stringtypes:
+        if isinstance(keyatts, str):
             keyatts = (keyatts,)
         self.__keyatts = tuple(keyatts)
 
-        if unpivotatts is not None and type(unpivotatts) in pygrametl._stringtypes:
+        if unpivotatts is not None and isinstance(unpivotatts, str):
             unpivotatts = (unpivotatts,)
         self.__unpivotatts = tuple(unpivotatts) if unpivotatts is not None else None
 

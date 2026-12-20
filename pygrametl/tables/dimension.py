@@ -29,7 +29,7 @@ import pygrametl
 from . import helper
 
 
-class Dimension(object):
+class Dimension:
     """A class for accessing a dimension. Does no caching."""
 
     def __init__(
@@ -73,7 +73,7 @@ class Dimension(object):
         - targetconnection: The ConnectionWrapper to use. If not given,
           the default target connection is used.
         """
-        if type(key) not in pygrametl._stringtypes:
+        if type(key) is not str:
             raise ValueError("Key argument must be a string")
         if not len(attributes):
             raise ValueError("No attributes given")

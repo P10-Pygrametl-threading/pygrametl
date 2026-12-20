@@ -11,7 +11,6 @@ The package's modules are:
 - datasources for access to different data sources
 - tables for giving easy and abstracted access to dimension and fact tables
 - parallel for parallelizing ETL operations
-- JDBCConnectionWrapper and jythonmultiprocessing for support of Jython
 - aggregators for aggregating data
 - steps for defining steps in an ETL flow
 - FIFODict for providing a dict with a limited size and where elements are
@@ -45,7 +44,6 @@ The package's modules are:
 # Imported so they can be patched through pygrametl.date and pygrametl.datetime
 from datetime import date as date
 from datetime import datetime as datetime
-from sys import version_info
 
 from .core.background_connection_wrapper import (
     BackgroundConnectionWrapper as BackgroundConnectionWrapper,
@@ -87,18 +85,9 @@ from .core.helper import (
 from .core.helper import getsqlfriendlystr as getsqlfriendlystr
 from .core.interface_error import InterfaceError as InterfaceError
 
-if version_info[0] == 2:
-    import types
-
-    _stringtypes = types.StringTypes  # (str, unicode) on Python 2
-else:  # For Python 3
-    _stringtypes = (str,)
-
-
 __version__ = "2.9"
 __all__ = [
     "ConnectionWrapper",
-    "_stringtypes",
     "copy",
     "datereader",
     "datespan",

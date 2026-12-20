@@ -24,12 +24,10 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-import sys
-
 from .helper import Process, Queue
 
 
-class ProcessSource(object):
+class ProcessSource:
     """A class for iterating another source in a separate process"""
 
     def __init__(self, source, batchsize=500, queuesize=20):
@@ -62,10 +60,7 @@ class ProcessSource(object):
             if batch:
                 self.__queue.put(batch)
             self.__queue.put("STOP")
-        except Exception:
-            # Jython 2.5.X does not support the as syntax required by Python 3
-            e = sys.exc_info()[1]
-
+        except Exception as e:
             if batch:
                 self.__queue.put(batch)
             self.__queue.put("EXCEPTION")

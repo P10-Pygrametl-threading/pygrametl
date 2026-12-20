@@ -27,12 +27,11 @@
 import locale
 import tempfile
 from os import path
-from sys import version_info
 
 import pygrametl
 
 
-class _BaseBulkloadable(object):
+class _BaseBulkloadable:
     """Common functionality for bulkloadable tables"""
 
     def __init__(
@@ -82,8 +81,7 @@ class _BaseBulkloadable(object):
           values into strings that can be written to the temporary file and
           eventually bulkloaded. Default: pygrametl.getdbfriendlystr
         - encoding: a string with the encoding to use. If None,
-          locale.getpreferredencoding() is used. This argument is
-          ignored under Python 2! Default: None
+          locale.getpreferredencoding() is used. Default: None
         - dependson: a sequence of other bulkloadble tables that should
           be loaded before this instance does bulkloading (e.g., if
           a fact table has foreign keys to some bulkloaded dimension
@@ -124,13 +122,6 @@ class _BaseBulkloadable(object):
             raise ValueError("Dependson must contain tables only")
         self.dependson = [d for d in dependson if hasattr(d, "_bulkloadnow")]
 
-        if version_info[0] == 2:
-            # Python 2: We ignore the specified encoding
-            self._tobytes = lambda data, encoding: data
-        else:
-            # Python 3: We make _tobytes use the specified encoding:
-            self._tobytes = lambda data, encoding: bytes(data, encoding)
-
         self.__count = 0
         self.__ready = True
 
@@ -167,7 +158,7 @@ class _BaseBulkloadable(object):
                 expl += ". A nullsubst must be defined."
             raise TypeError(expl, e)
         self.__count += 1
-        self.tempdest.write(self._tobytes("%s%s" % (line, self.rowsep), self.encoding))
+        self.tempdest.write(bytes("%s%s" % (line, self.rowsep), self.encoding))
         if self.__count == self.bulksize:
             self._bulkloadnow()
 

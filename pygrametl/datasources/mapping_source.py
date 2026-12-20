@@ -25,7 +25,7 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-class MappingSource(object):
+class MappingSource:
     """A class for iterating a source and applying a function to each column."""
 
     def __init__(self, source, callables):

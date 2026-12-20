@@ -24,13 +24,9 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+from queue import Queue
 from sys import modules
 from threading import Thread
-
-try:
-    from Queue import Queue
-except ImportError:
-    from queue import Queue
 
 import pygrametl
 from pygrametl.FIFODict import FIFODict
@@ -39,7 +35,7 @@ from .helper import copy, endload, rowfactory
 from .interface_error import InterfaceError
 
 
-class BackgroundConnectionWrapper(object):
+class BackgroundConnectionWrapper:
     """Deprecated: This class is not maintained anymore! Use ConnectionWrapper
     instead.
 

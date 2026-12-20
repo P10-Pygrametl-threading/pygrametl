@@ -509,7 +509,7 @@ def datespan(
 
     for arg in (fromdate, todate):
         if not (
-            (type(arg) in pygrametl._stringtypes and arg.count("-") == 2)
+            (isinstance(arg, str) and arg.count("-") == 2)
             or isinstance(arg, pygrametl.date)
         ):
             raise ValueError(
@@ -517,11 +517,11 @@ def datespan(
                 + "YYYY-MM-DD formatted strings"
             )
 
-    if type(fromdate) in pygrametl._stringtypes:
+    if isinstance(fromdate, str):
         (year, month, day) = fromdate.split("-")
         fromdate = pygrametl.date(int(year), int(month), int(day))
 
-    if type(todate) in pygrametl._stringtypes:
+    if isinstance(todate, str):
         (year, month, day) = todate.split("-")
         todate = pygrametl.date(int(year), int(month), int(day))
 

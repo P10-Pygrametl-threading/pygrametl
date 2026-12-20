@@ -48,20 +48,6 @@ psycopg2 can be used:
 		filehandle
 	)
 
-If Jython is used the `copyIn
-<https://jdbc.postgresql.org/documentation/publicapi/org/postgresql/copy/CopyManager.html#copyIn-java.lang.String->`__
-method in JDBC's :class:`CopyManager` class can be used:
-
-.. code-block:: python
-
-    # JDBC
-    def pgcopybulkloader(name, attributes, fieldsep, rowsep, nullval, filehandle):
-	global pgconnection
-	copymgr = pgconnection.getCopyAPI()
-	sql = "COPY %s(%s) FROM STDIN WITH DELIMITER '%s'" % \
-	      (name, ', '.join(attributes), fieldsep)
-	copymgr.copyIn(sql, filehandle)
-
 MySQL
 -----
 For MySQL the `LOAD DATA INFILE
@@ -104,7 +90,7 @@ must in the system path) and passed the constructed .ctl file.
 
 .. code-block:: python
 
-    # cx_Oracle or JDBC
+    # cx_Oracle
     def oraclebulkloader(name, attributes, fieldsep, rowsep, nullval, filehandle):
 
 	# The configuration file used by SQL Loader must use the suffix .ctf

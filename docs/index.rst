@@ -14,7 +14,6 @@ The package's modules are:
 *   **datasources** for access to different data sources
 *   **tables** for giving easy and abstracted access to dimension and fact tables
 *   **parallel** for parallelizing an ETL flow
-*   **JDBCConnectionWrapper** and **jythonmultiprocessing** for Jython support
 *   **aggregators** for aggregating data
 *   **steps** for defining steps in an ETL flow
 *   **FIFODict** for a dict with a limited size and where elements are removed in first-in, first-out order
@@ -52,7 +51,6 @@ Code Examples
    examples/facttables
    examples/bulkloading
    examples/parallel
-   examples/jython
    Testing <examples/testing>
 
 API
@@ -65,8 +63,6 @@ API
    api/datasources
    api/tables
    api/parallel
-   api/jdbcconnectionwrapper
-   api/jythonmultiprocessing
    api/aggregators
    api/steps
    api/fifodict

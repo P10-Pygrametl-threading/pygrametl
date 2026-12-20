@@ -25,7 +25,7 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-class FutureResult(object):
+class FutureResult:
     """Represent a value that may or may not be computed yet.
     FutureResults are created by Decoupled objects.
     """

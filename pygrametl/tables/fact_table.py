@@ -29,7 +29,7 @@ import pygrametl
 from . import helper
 
 
-class FactTable(object):
+class FactTable:
     """A class for accessing a fact table in the DW."""
 
     def __init__(self, name, keyrefs, measures=(), targetconnection=None):

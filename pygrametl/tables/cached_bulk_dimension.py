@@ -147,8 +147,7 @@ class CachedBulkDimension(_BaseBulkloadable, CachedDimension):
           values into strings that can be written to the temporary file and
           eventually bulkloaded. Default: pygrametl.getdbfriendlystr
         - encoding: a string with the encoding to use. If None,
-          locale.getpreferredencoding() is used. This argument is
-          ignored under Python 2! Default: None
+          locale.getpreferredencoding() is used. Default: None
         - dependson: a sequence of other bulkloadble tables that should
           be loaded before this instance does bulkloading. Default: ()
         - targetconnection: The ConnectionWrapper to use. If not given,

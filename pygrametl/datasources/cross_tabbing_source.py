@@ -27,7 +27,7 @@
 from pygrametl.aggregators import Sum
 
 
-class CrossTabbingSource(object):
+class CrossTabbingSource:
     """A source that produces a crosstab from another source"""
 
     def __init__(

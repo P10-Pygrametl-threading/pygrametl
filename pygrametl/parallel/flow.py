@@ -27,7 +27,7 @@
 from .helper import Empty
 
 
-class Flow(object):
+class Flow:
     """A Flow consists of different functions running in different processes.
     A Flow should be created by calling createflow.
     """

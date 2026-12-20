@@ -24,13 +24,6 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-from sys import version_info
 
-if version_info[0] == 2:
-    from exceptions import Exception as _DBBaseException
-else:
-    _DBBaseException = Exception
-
-
-class Error(_DBBaseException):
+class Error(Exception):
     pass

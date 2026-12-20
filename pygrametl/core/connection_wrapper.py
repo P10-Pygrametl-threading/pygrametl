@@ -33,7 +33,7 @@ from .helper import copy, endload, rowfactory
 from .interface_error import InterfaceError
 
 
-class ConnectionWrapper(object):
+class ConnectionWrapper:
     """Provide a uniform representation of different database connection types.
 
     All Dimensions and FactTables communicate with the data warehouse using

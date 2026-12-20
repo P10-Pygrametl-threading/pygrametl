@@ -25,7 +25,7 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-class PandasSource(object):
+class PandasSource:
     """A source for iterating a Pandas DataFrame and cast each row to a dict."""
 
     def __init__(self, dataFrame):

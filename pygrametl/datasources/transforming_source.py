@@ -25,7 +25,7 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-class TransformingSource(object):
+class TransformingSource:
     """A source that applies functions to the rows from another source"""
 
     def __init__(self, source, *transformations):

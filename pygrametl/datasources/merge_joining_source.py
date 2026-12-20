@@ -25,7 +25,7 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-class MergeJoiningSource(object):
+class MergeJoiningSource:
     """A class for merge-joining two sorted data sources"""
 
     def __init__(self, src1, key1, src2, key2):

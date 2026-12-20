@@ -33,7 +33,7 @@ import pygrametl
 from pygrametl import ConnectionWrapper, tables
 
 
-class SQLTransformingSource(object):
+class SQLTransformingSource:
     """A source that transforms rows from another source by loading them into a
     temporary table in an RDBMS and then retrieving them using an SQL query.
 
@@ -106,9 +106,9 @@ class SQLTransformingSource(object):
         else:
             self.__close = False
 
-        # Check if targetconnection is a ConnectioNWrapper without importing
-        # modules that require Jython when running under CPython and vice versa.
-        # A ConnectionWrapper is always used to support multiple paramstyles
+        # Check if targetconnection is a ConnectionWrapper by name to also
+        # support wrappers without importing their specific modules.
+        # A ConnectionWrapper is always used to support multiple paramstyles.
         if "ConnectionWrapper" in type(targetconnection).__name__:
             self.__targetconnection = targetconnection
         else:

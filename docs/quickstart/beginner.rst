@@ -81,12 +81,7 @@ ETL Flow
 --------
 The ETL flow is designed to run on CPython and use PostgreSQL as the RDBMS for
 the data warehouse. The guide assumes PostgreSQL is already installed and
-running. The ETL flow can easily be run on other Python implementations like
-Jython. For example, to use Jython the :pep:`249` database drivers must simply
-be replaced with their `JDBC <https://jcp.org/en/jsr/detail?id=221>`__
-equivalents and :class:`.ConnectionWrapper` with
-:class:`.JDBCConnectionWrapper`. For more information about running pygrametl
-on Jython see :ref:`jython`.
+running.
 
 We start by creating the database and tables for the data warehouse in
 PostgreSQL using :attr:`psql`. The SQL script example.sql creates the :attr:`dw`

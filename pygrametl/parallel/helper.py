@@ -24,37 +24,26 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+import multiprocessing
 import os
 import sys
-from sys import version_info
+from queue import Empty
 
 import pygrametl
 
-try:
-    from Queue import Empty  # Python 2
-except ImportError:
-    from queue import Empty  # Python 3
-
-if sys.platform.startswith("java"):
-    # Jython specific code in jythonmultiprocessing
-    import pygrametl.jythonmultiprocessing as multiprocessing
-else:
-    # Use (C)Python's std. lib.
-    import multiprocessing
-
-    # This module assumes processes inherit state through fork. Thus, it
-    # requires that the platform supports the fork start method. The start
-    # method is not set to fork when Sphinx is building the documentation as it
-    # prevents Windows from doing so
-    if (
-        multiprocessing.get_start_method(allow_none=True) != "fork"
-        and os.environ.get("SPHINX_BUILD") != "1"
-    ):
-        try:
-            multiprocessing.set_start_method("fork")
-        except (AttributeError, ValueError):
-            # fork is not available on this platform
-            pass
+# This module assumes processes inherit state through fork. Thus, it
+# requires that the platform supports the fork start method. The start
+# method is not set to fork when Sphinx is building the documentation as it
+# prevents Windows from doing so.
+if (
+    multiprocessing.get_start_method(allow_none=True) != "fork"
+    and os.environ.get("SPHINX_BUILD") != "1"
+):
+    try:
+        multiprocessing.set_start_method("fork")
+    except (AttributeError, ValueError):
+        # fork is not available on this platform
+        pass
 
 _masterpid = os.getpid()  # the first to import parallel
 _toterminator = None
@@ -66,17 +55,7 @@ def _getexitfunction():
     pygrametl uses the function as excepthook in spawned processes such that
     an uncaught exception halts the entire execution.
     """
-    # On Java, System.exit will do as there are no separate processes
-    if sys.platform.startswith("java"):
-
-        def javaexitfunction():
-            import java.lang.System
-
-            java.lang.System.exit(1)
-
-        return javaexitfunction
-
-    # else see if the os module provides functions to kill process groups;
+    # See if the os module provides functions to kill process groups;
     # this should be the case on UNIX.
     import signal
 
@@ -423,11 +402,10 @@ def shareconnectionwrapper(targetconnection, maxclients=10, userfuncs=()):
     this is not transactionally safe. Instead, they can use a "shared"
     ConnectionWrapper obtained through this function.
 
-    When a ConnectionWrapper is shared, it is executing in a separate process
-    (or thread, in case Jython is used) and ensuring that only one operation
-    takes place at the time. This is hidden from the users of the shared
-    ConnectionWrapper.  They see an interface similar to the normal
-    ConnectionWrapper.
+    When a ConnectionWrapper is shared, it executes in a separate process,
+    ensuring that only one operation takes place at a time. This is hidden
+    from the users of the shared ConnectionWrapper. They see an interface
+    similar to the normal ConnectionWrapper.
 
     When this method is called, it returns a SharedConnectionWrapperClient
     which can be used as a normal ConnectionWrapper. Each process
@@ -477,29 +455,16 @@ def shareconnectionwrapper(targetconnection, maxclients=10, userfuncs=()):
     serverCW = SharedConnectionWrapperServer(targetconnection, toserver, toclients)
     userfuncnames = []
     for func in userfuncs:
-        # Compatability for Python 2 and 3
-        if version_info[0] == 2:
-            if not (
-                callable(func)
-                and hasattr(func, "func_name")
-                and not func.func_name == "<lambda>"
-            ):
-                raise ValueError("Elements in userfunc must be callable and named")
-            if hasattr(SharedConnectionWrapperClient, func.func_name):
-                raise ValueError("Illegal function name: " + func.func_name)
-            setattr(serverCW, "_userfunc_" + func.func_name, func)
-            userfuncnames.append(func.func_name)
-        else:
-            if not (
-                callable(func)
-                and hasattr(func, "__name__")
-                and not func.__name__ == "<lambda>"
-            ):
-                raise ValueError("Elements in userfunc must be callable and named")
-            if hasattr(SharedConnectionWrapperClient, func.__name__):
-                raise ValueError("Illegal function name: " + func.__name__)
-            setattr(serverCW, "_userfunc_" + func.__name__, func)
-            userfuncnames.append(func.__name__)
+        if not (
+            callable(func)
+            and hasattr(func, "__name__")
+            and not func.__name__ == "<lambda>"
+        ):
+            raise ValueError("Elements in userfunc must be callable and named")
+        if hasattr(SharedConnectionWrapperClient, func.__name__):
+            raise ValueError("Illegal function name: " + func.__name__)
+        setattr(serverCW, "_userfunc_" + func.__name__, func)
+        userfuncnames.append(func.__name__)
     serverprocess = multiprocessing.Process(target=serverCW.worker)
     serverprocess.name = "Process for shared connection wrapper"
     serverprocess.daemon = True

@@ -27,7 +27,7 @@
 from .helper import Empty, Queue
 
 
-class DynamicForEachSource(object):
+class DynamicForEachSource:
     """A source that for each given argument creates a new source that
     will be iterated by this source.
 

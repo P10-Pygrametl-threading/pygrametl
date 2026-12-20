@@ -1,4 +1,4 @@
-"""Shared compatibility imports for the datasources package."""
+"""Shared imports for the datasources package."""
 
 # Copyright (c) 2009-2023, Aalborg University (pygrametl@cs.aau.dk)
 # All rights reserved.
@@ -24,18 +24,7 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-import sys
-
-if sys.platform.startswith("java"):
-    # Jython specific code
-    from pygrametl.jythonmultiprocessing import Process, Queue
-else:
-    from multiprocessing import Process, Queue
-
-try:
-    from Queue import Empty  # Python 2
-except ImportError:
-    from queue import Empty  # Python 3
-
+from multiprocessing import Process, Queue
+from queue import Empty
 
 __all__ = ["Empty", "Process", "Queue"]

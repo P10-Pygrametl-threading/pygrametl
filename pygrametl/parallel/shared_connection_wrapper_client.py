@@ -29,7 +29,7 @@ import copy
 import pygrametl
 
 
-class SharedConnectionWrapperClient(object):
+class SharedConnectionWrapperClient:
     """Provide access to a shared ConnectionWrapper.
 
     Users should not create a SharedConnectionWrapperClient directly, but

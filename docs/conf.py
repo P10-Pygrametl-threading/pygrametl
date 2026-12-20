@@ -25,16 +25,12 @@ import pygrametl
 # add these directories to sys.path here. If the directory is relative to the
 # documentation root, use os.path.abspath to make it absolute, like shown here.
 sys.path.insert(0, abspath("_exts"))
-import rtdmockup
 
 # Prevents the creation of .pyc and .pyo by the Python interpreter
 sys.dont_write_bytecode = True
 
 # Set an environment variable when Sphinx is build the documentation
 os.environ["SPHINX_BUILD"] = "1"
-
-# Creates mockups of Java code used in the Jython modules used in the framework
-rtdmockup.mockModules(["pygrametl.jythonsupport", "java", "java.sql"])
 
 # -- General configuration -----------------------------------------------
 

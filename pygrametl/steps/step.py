@@ -25,7 +25,7 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-class Step(object):
+class Step:
     """The basic class for steps in an ETL flow."""
 
     __steps = {}

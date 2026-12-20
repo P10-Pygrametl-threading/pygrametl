@@ -46,7 +46,7 @@ __all__ = [
 ]
 
 
-class Aggregator(object):
+class Aggregator:
     def process(self, group, val):
         raise NotImplementedError()
 

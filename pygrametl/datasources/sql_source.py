@@ -25,7 +25,7 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-class SQLSource(object):
+class SQLSource:
     """A class for iterating the result set of a single SQL query."""
 
     def __init__(

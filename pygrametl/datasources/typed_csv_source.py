@@ -30,7 +30,6 @@ from csv import DictReader
 class TypedCSVSource(DictReader):
     """A class for iterating a CSV file and type cast the values."""
 
-    # Jython 2.7.4 cannot parse **kwds,
     def __init__(
         self,
         f,
@@ -40,8 +39,8 @@ class TypedCSVSource(DictReader):
         restval=None,
         dialect="excel",
         *args,
-        **kwds
-    ):  # fmt: skip
+        **kwds,
+    ):
         """Arguments:
 
         - f: An iterable object such as as file. Passed on to
@@ -55,17 +54,7 @@ class TypedCSVSource(DictReader):
         - *args: Passed on to csv.DictReader
         - **kwds: Passed on to csv.DictReader
         """
-        # Jython 2.7.4 cannot parse **kwds,
-        DictReader.__init__(
-            self,
-            f,
-            fieldnames=fieldnames,
-            restkey=restkey,
-            restval=restval,
-            dialect=dialect,
-            *args,
-            **kwds
-        )  # fmt: skip
+        super().__init__(f, fieldnames, restkey, restval, dialect, *args, **kwds)
 
         if type(casts) is not dict:
             raise TypeError("The casts argument must be a dict")
@@ -74,14 +63,8 @@ class TypedCSVSource(DictReader):
                 raise TypeError("The values in casts must be callable")
         self._casts = casts
 
-    def __next__(self):  # For Python 3
-        row = DictReader.__next__(self)
-        for att, func in self._casts.items():
-            row[att] = func(row[att])
-        return row
-
-    def next(self):  # For Python 2
-        row = DictReader.next(self)
+    def __next__(self):
+        row = super().__next__()
         for att, func in self._casts.items():
             row[att] = func(row[att])
         return row

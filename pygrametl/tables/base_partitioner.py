@@ -25,7 +25,7 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-class BasePartitioner(object):
+class BasePartitioner:
     """A base class for partitioning between several parts.
 
     See also DimensionPartitioner and FactTablePartitioner.
