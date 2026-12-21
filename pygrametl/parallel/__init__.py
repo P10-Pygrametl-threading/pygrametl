@@ -24,6 +24,7 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+from . import helper as _helper
 from .decoupled import Decoupled
 from .flow import Flow as Flow
 from .future_result import FutureResult as FutureResult
@@ -51,4 +52,7 @@ __all__ = [
 ]
 
 
-splitno = None
+def __getattr__(name):
+    if name == "splitno":
+        return getattr(_helper._splitno, "value", None)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

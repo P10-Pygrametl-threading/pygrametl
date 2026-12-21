@@ -24,7 +24,7 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-from multiprocessing import Process, Queue
-from queue import Empty
+from queue import Empty, Queue
+from threading import Thread
 
-__all__ = ["Empty", "Process", "Queue"]
+__all__ = ["Empty", "Queue", "Thread"]

@@ -31,7 +31,7 @@ from .decoupled import Decoupled
 
 class DecoupledDimension(Decoupled):
     """A Dimension-like class that enables parallelism by executing all
-    operations on a given Dimension in a separate, dedicated process
+    operations on a given Dimension in a separate, dedicated thread
     (that Dimension is said to be "decoupled"). Methods take the same
     arguments as the those on the decoupled Dimension.
     """
@@ -47,7 +47,7 @@ class DecoupledDimension(Decoupled):
     ):
         """Arguments:
 
-        - dim: the Dimension object to use in a separate process.
+        - dim: the Dimension object to use in a separate thread.
         - returnvalues: decides if return values from method calls on dim
           should be kept such that they can be fetched by the caller or
           another Decoupled instance.
@@ -60,7 +60,7 @@ class DecoupledDimension(Decoupled):
           not have to be given, but may improve performance when given.
           Default: ()
         - batchsize: the size of batches (grouped method calls) transferred
-          between the processes. NB: Large values do not necessarily give
+          between the threads. NB: Large values do not necessarily give
           good performance.
           Default: 500
         - queuesize: the maximum amount of waiting batches. Infinite if
@@ -84,32 +84,32 @@ class DecoupledDimension(Decoupled):
         pygrametl._alltables.append(self)
 
     def lookup(self, row, namemapping={}):
-        """Invoke lookup on the decoupled Dimension in the separate process"""
+        """Invoke lookup on the decoupled Dimension in the separate thread"""
         return self._enqueue("lookup", row, namemapping)
 
     def getbykey(self, keyvalue, *rest):
         """Invoke getbykey on the decoupled Dimension in the separate
-        process"""
+        thread"""
         return self._enqueue("getbykey", keyvalue, *rest)
 
     def getbyvals(self, row, namemapping={}, *rest):
-        "Invoke getbyvals on the decoupled Dimension in the separate process"
+        "Invoke getbyvals on the decoupled Dimension in the separate thread"
         return self._enqueue("getbyvals", row, namemapping, *rest)
 
     def insert(self, row, namemapping={}):
-        """Invoke insert on the decoupled Dimension in the separate process"""
+        """Invoke insert on the decoupled Dimension in the separate thread"""
         return self._enqueue("insert", row, namemapping)
 
     def ensure(self, row, namemapping={}):
-        """Invoke ensure on the decoupled Dimension in the separate process"""
+        """Invoke ensure on the decoupled Dimension in the separate thread"""
         return self._enqueue("ensure", row, namemapping)
 
     def lookuprow(self, row, namemapping={}):
-        """Invoke lookuprow on the decoupled Dimension in the separate process"""
+        """Invoke lookuprow on the decoupled Dimension in the separate thread"""
         return self._enqueue("lookuprow", row, namemapping)
 
     def endload(self):
-        """Invoke endload on the decoupled Dimension in the separate process and
+        """Invoke endload on the decoupled Dimension in the separate thread and
         return when all waiting method calls have been executed
         """
         # first add 'endload' to the batch and then send the batch
@@ -118,7 +118,7 @@ class DecoupledDimension(Decoupled):
         self._join()
 
     def scdensure(self, row, namemapping={}):
-        "Invoke scdensure on the decoupled Dimension in the separate process"
+        "Invoke scdensure on the decoupled Dimension in the separate thread"
         if hasattr(self._obj, "scdensure"):
             return self._enqueue("scdensure", row, namemapping)
         else:

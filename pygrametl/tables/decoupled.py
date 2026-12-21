@@ -24,17 +24,6 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-import multiprocessing
+from pygrametl.parallel import Decoupled
 
-Decoupled = None
-if "fork" in multiprocessing.get_all_start_methods():
-    try:
-        from pygrametl.parallel import Decoupled
-    except ValueError:
-        Decoupled = None
-
-if Decoupled is None:
-
-    class Decoupled:
-        def __init__(*args):
-            raise ValueError("Decoupled is not supported on platforms without fork")
+__all__ = ["Decoupled"]

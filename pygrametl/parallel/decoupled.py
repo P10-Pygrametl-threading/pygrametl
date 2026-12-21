@@ -24,16 +24,19 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-import sys
+import threading
+from queue import Queue
 
 import pygrametl
 
 from .future_result import FutureResult
-from .helper import _getexcepthook, multiprocessing
+
+_STOP = object()
 
 
 class Decoupled:
     __instances = []
+    __instances_lock = threading.Lock()
 
     def __init__(
         self,
@@ -45,52 +48,45 @@ class Decoupled:
         queuesize=200,
         autowrap=True,
     ):
-        self.__instancenumber = len(Decoupled.__instances)
+        with Decoupled.__instances_lock:
+            self.__instancenumber = len(Decoupled.__instances)
+            Decoupled.__instances.append(self)
+        self.__lock = threading.Lock()
+        self.__results_condition = threading.Condition()
         self.__futurecnt = 0
-        Decoupled.__instances.append(self)
+        self.__returnvalues = returnvalues
+        self.__shutdown = False
         self._obj = obj
         if hasattr(obj, "_decoupling") and callable(obj._decoupling):
             obj._decoupling()
         self.batchsize = batchsize
         self.__batch = []
-        self.__results = {}
         self.autowrap = autowrap
-        self.__toworker = multiprocessing.JoinableQueue(queuesize)
-        if returnvalues:
-            self.__fromworker = multiprocessing.JoinableQueue(queuesize)
-        else:
-            self.__fromworker = None
-        self.__otherqueues = {
-            dcpld.__instancenumber: dcpld.__fromworker for dcpld in consumes
-        }
-        # Will store dicts - see also __decoupledworker
-        self.__otherresults = {}
+        self.__toworker = Queue(queuesize)
+        self.__others = {dcpld.__instancenumber: dcpld for dcpld in consumes}
         self.__directupdates = directupdatepositions
 
-        self.__worker = multiprocessing.Process(target=self.__decoupledworker)
-        self.__worker.daemon = True
-        self.__worker.name = "Process for %s object for %s" % (
-            self.__class__.__name__,
-            getattr(obj, "name", "an unnamed object"),
+        self.__worker = threading.Thread(
+            target=self.__decoupledworker,
+            name="Thread for %s object for %s"
+            % (
+                self.__class__.__name__,
+                getattr(obj, "name", "an unnamed object"),
+            ),
+            daemon=True,
         )
         self.__worker.start()
 
-    # Stuff for the forked process
+    # Stuff for the worker thread
 
-    def __getresultfromother(self, queuenumber, id):
-        while True:
-            if id in self.__otherresults[queuenumber]:
-                return self.__otherresults[queuenumber].pop(id)
-            # else wait for more results to become available
-            self.__otherresults[queuenumber].update(
-                self.__otherqueues[queuenumber].get()
-            )
+    def __getresultfromother(self, future):
+        return self.__others[future.creator]._getresult(future)
 
     def __replacefuturesindict(self, dct):
         res = {}
         for k, v in dct.items():
-            if isinstance(v, FutureResult) and v.creator in self.__otherqueues:
-                res[k] = self.__getresultfromother(v.creator, v.id)
+            if isinstance(v, FutureResult) and v.creator in self.__others:
+                res[k] = self.__getresultfromother(v)
             elif isinstance(v, list):
                 res[k] = self.__replacefuturesinlist(v)
             elif isinstance(v, tuple):
@@ -104,8 +100,8 @@ class Decoupled:
     def __replacefuturesinlist(self, lst):
         res = []
         for e in lst:
-            if isinstance(e, FutureResult) and e.creator in self.__otherqueues:
-                res.append(self.__getresultfromother(e.creator, e.id))
+            if isinstance(e, FutureResult) and e.creator in self.__others:
+                res.append(self.__getresultfromother(e))
             elif isinstance(e, list):
                 res.append(self.__replacefuturesinlist(e))
             elif isinstance(e, tuple):
@@ -124,91 +120,117 @@ class Decoupled:
             if len(pos) == 2:
                 x, y = pos
                 fut = args[x][y]
-                args[x][y] = self.__getresultfromother(fut.creator, fut.id)
+                args[x][y] = self.__getresultfromother(fut)
             elif len(pos) == 3:
                 x, y, z = pos
                 fut = args[x][y][z]
-                args[x][y][z] = self.__getresultfromother(fut.creator, fut.id)
+                args[x][y][z] = self.__getresultfromother(fut)
             else:
                 raise ValueError("Positions must be of length 2 or 3")
 
     def __decoupledworker(self):
-        sys.excepthook = _getexcepthook()
         if hasattr(self._obj, "_decoupled") and callable(self._obj._decoupled):
             self._obj._decoupled()
 
-        for creatorid in self.__otherqueues:
-            self.__otherresults[creatorid] = {}
-
         while True:
             batch = self.__toworker.get()
-            ###
-            if batch == "STOP":
-                self.__toworker.task_done()
-                return
-            ###
-            resbatch = []
-            for [id, funcname, args] in batch:
-                if self.__otherqueues and args:
-                    if self.__directupdates:
+            batch_results = []
+            try:
+                if batch is _STOP:
+                    return
+                for future, funcname, args in batch:
+                    if self.__others and args:
                         try:
-                            self.__replacefuturesdirectly(args)
-                        except KeyError:
-                            args = self.__replacefuturesintuple(args)
-                        except IndexError:
-                            args = self.__replacefuturesintuple(args)
+                            if self.__directupdates:
+                                try:
+                                    self.__replacefuturesdirectly(args)
+                                except (KeyError, IndexError):
+                                    args = self.__replacefuturesintuple(args)
+                            else:
+                                args = self.__replacefuturesintuple(args)
+                        except BaseException as exc:
+                            if future is not None:
+                                batch_results.append((future, None, exc))
+                            continue
+                    try:
+                        func = getattr(self._obj, funcname)
+                        res = func(*args)  # side-effects on args are ignored
+                    except BaseException as exc:
+                        if future is not None:
+                            batch_results.append((future, None, exc))
                     else:
-                        args = self.__replacefuturesintuple(args)
-                func = getattr(self._obj, funcname)
-                res = func(*args)  # NB: func's side-effects on args are ignored
-                if id is not None:
-                    resbatch.append((id, res))
-            if self.__fromworker and resbatch:
-                self.__fromworker.put(resbatch)
-            self.__toworker.task_done()
+                        if future is not None:
+                            batch_results.append((future, res, None))
+            finally:
+                self.__toworker.task_done()
+            if batch_results:
+                with self.__results_condition:
+                    for future, result, exception in batch_results:
+                        future._state = (result, exception)
+                    self.__results_condition.notify_all()
 
-    # Stuff for the parent process
+    # Stuff for the calling thread
 
     def __getattr__(self, name):
-        res = getattr(self._obj, name)
-        if callable(res) and self.autowrap:
+        if name.startswith("_Decoupled__"):
+            raise AttributeError(name)
+        with self.__lock:
+            res = getattr(self._obj, name)
+            if callable(res) and self.autowrap:
 
-            def wrapperfunc(*args):
-                return self._enqueue(name, *args)
+                def wrapperfunc(*args):
+                    return self._enqueue(name, *args)
 
-            res = wrapperfunc
-        setattr(self, name, res)  # NB: Values are only read once...
-        return res
+                res = wrapperfunc
+            setattr(self, name, res)
+            return res
 
     def _enqueue(self, funcname, *args):
-        future = FutureResult(self.__instancenumber, self.__futurecnt)
-        self.__futurecnt += 1
-        self.__batch.append([future.id, funcname, args])
-        if len(self.__batch) >= self.batchsize:
-            self._endbatch()
-        return future
+        with self.__lock:
+            if self.__shutdown:
+                raise RuntimeError("The Decoupled instance has been shut down")
+            future = FutureResult(self.__instancenumber, self.__futurecnt)
+            self.__futurecnt += 1
+            result_future = future if self.__returnvalues else None
+            self.__batch.append([result_future, funcname, args])
+            if len(self.__batch) >= self.batchsize:
+                self.__endbatch_locked()
+            return future
 
     def _enqueuenoreturn(self, funcname, *args):
-        self.__batch.append([None, funcname, args])
-        if len(self.__batch) >= self.batchsize:
-            self._endbatch()
+        with self.__lock:
+            if self.__shutdown:
+                raise RuntimeError("The Decoupled instance has been shut down")
+            self.__batch.append([None, funcname, args])
+            if len(self.__batch) >= self.batchsize:
+                self.__endbatch_locked()
 
-    def _getresult(self, future):
-        if self.__fromworker is None:
+    def _getresult(self, future, flush=True):
+        if not self.__returnvalues:
             raise RuntimeError("Return values are not kept")
         if future.creator != self.__instancenumber:
             raise ValueError("Cannot return results from other instances")
-        # else find and return the result
-        while True:
-            if future.id in self.__results:
-                return self.__results.pop(future.id)
-            # else wait for results to become available
-            self.__results.update(self.__fromworker.get())
+        state = future._state
+        if state is None:
+            if flush:
+                self._endbatch()
+            with self.__results_condition:
+                while future._state is None:
+                    self.__results_condition.wait()
+                state = future._state
+        result, exception = state
+        if exception is not None:
+            raise exception
+        return result
 
-    def _endbatch(self):
+    def __endbatch_locked(self):
         if self.__batch:
             self.__toworker.put(self.__batch)
             self.__batch = []
+
+    def _endbatch(self):
+        with self.__lock:
+            self.__endbatch_locked()
 
     def _join(self):
         self._endbatch()
@@ -219,12 +241,15 @@ class Decoupled:
 
         The Decoupled instance should not be used after this.
         """
-        self._join()
-        self.__toworker.put("STOP")
+        with self.__lock:
+            if self.__shutdown:
+                return
+            self.__shutdown = True
+            self.__endbatch_locked()
         self.__toworker.join()
-        self.__toworker.close()
-        if self.__fromworker is not None:
-            self.__fromworker.close()
+        self.__toworker.put(_STOP)
+        self.__toworker.join()
+        self.__worker.join()
         try:
             pygrametl._alltables.remove(self)
         except ValueError:

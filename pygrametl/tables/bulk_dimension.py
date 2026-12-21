@@ -133,7 +133,7 @@ class BulkDimension(_BaseBulkloadable, CachedDimension):
           bulkloader by its name instead of as a file-like object. This is,
           e.g., necessary when the bulk loading is invoked through SQL
           (instead of directly via a method on the PEP249 driver). It is
-          also necessary if the bulkloader runs in another process.
+          also necessary if the bulkloader runs in another thread.
           Default: False
         - strconverter: a method m(value, nullsubst) -> str to convert
           values into strings that can be written to the temporary file and

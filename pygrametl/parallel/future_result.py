@@ -39,6 +39,7 @@ class FutureResult:
         """
         self.__creator = creator
         self.__id = id
+        self._state = None
 
     @property
     def creator(self):
@@ -47,10 +48,3 @@ class FutureResult:
     @property
     def id(self):
         return self.__id
-
-    def __setstate__(self, state):
-        self.__creator = state[0]
-        self.__id = state[1]
-
-    def __getstate__(self):
-        return (self.__creator, self.__id)

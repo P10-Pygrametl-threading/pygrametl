@@ -211,14 +211,14 @@ read from one data source before reading from the next in a round-robin fashion.
 
 ProcessSource
 -------------
-:class:`.ProcessSource` is used for iterating over a data source using a
-separate worker process or thread. The worker reads data from the input data
-source and creates batches of rows. When a batch is complete, it is added to a
-queue so it can be consumed by another process or thread. If the queue is full
-the worker blocks until an element is removed from the queue. The sizes of the
-batches and the queue are optional parameters, but tuning them can often improve
-throughput. For more examples of the parallel features provided by pygrametl see
-:doc:`parallel`.
+:class:`.ProcessSource` (also available as :class:`.ThreadSource`) is used for
+iterating over a data source using a separate worker thread. The worker reads
+data from the input data source and creates batches of rows. When a batch is
+complete, it is added to a queue so it can be consumed by another thread. If the
+queue is full the worker blocks until an element is removed from the queue. The
+sizes of the batches and the queue are optional parameters, but tuning them can
+often improve throughput. For more examples of the parallel features provided
+by pygrametl see :doc:`parallel`.
 
 .. code-block:: python
 
@@ -368,10 +368,10 @@ provided as input, creates a new data source that will be iterated by the
 user must provide a function that when called with a single argument, return a
 new data source. In the example below, :class:`.DynamicForEachSource` is used to
 create a :class:`.CSVSource` for each of the CSV files in a directory. The
-:class:`.DynamicForEachSource` stores the input list in a safe multiprocessing
-queue, and as such the :class:`.DynamicForEachSource` instance can be given to
-several :class:`.ProcessSource`. For information about pygrametl's parallel
-features see :doc:`parallel`.
+:class:`.DynamicForEachSource` stores the input list in a thread-safe queue, and
+as such the :class:`.DynamicForEachSource` instance can be given to several
+:class:`.ProcessSource` or :class:`.ThreadSource` instances. For information
+about pygrametl's parallel features see :doc:`parallel`.
 
 .. code-block:: python
 

@@ -24,10 +24,6 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-import sys
-
-from .helper import _getexcepthook
-
 
 class SharedConnectionWrapperServer:
     """Manage access to a shared ConnectionWrapper.
@@ -36,20 +32,19 @@ class SharedConnectionWrapperServer:
     instead use shareconnectionwrapper to do this.
     """
 
-    def __init__(self, wrapped, toserver, toclients):
+    def __init__(self, wrapped, toserver):
         self.__toserver = toserver
-        self.__toclients = toclients
         self.__wrapped = wrapped
-        # as (names, [tuples])
-        self.__results = [(None, None) for q in toclients]
+        # Map each client's response queue to its latest (names, rows)
+        self.__results = {}
 
-    def __senddata(self, client, amount=0):
+    def __senddata(self, replyto, amount=0):
         # Returns (column names, rows)
         # amount: None: No rows are returned - instead an empty list is sent
         #         0: all rows in a list,
         #         1: a single row (NOT in a list),
         #         other positive numbers: max. that number of rows in a list.
-        (names, data) = self.__results[client]
+        (names, data) = self.__results[replyto]
         if amount is None:
             rows = []
         elif amount == 1 and data:
@@ -61,34 +56,36 @@ class SharedConnectionWrapperServer:
             rows = data[:]
             del data[:]
 
-        self.__toclients[client].put((names, rows))
+        replyto.put((names, rows))
 
     def worker(self):
-        sys.excepthook = _getexcepthook()
         # TODO: Improved error handling such that an exception can be passed on
         # to the responsible client. It is, however, likely that we cannot
         # continue using the shared DB connection after the exception
         # occured...
         while True:
-            (client, method, args) = self.__toserver.get()
-            if method == "#get":
-                self.__senddata(client, *args)
-            elif method.startswith("_userfunc_"):
-                target = getattr(self, method)
-                target(*args)
-                self.__toclients[client].put("USERFUNC")
-            elif method == "close":
-                target = getattr(self.__wrapped, method)
-                target(*args)  # Probably no arguments anyway, but ...
-            else:  # it must be a function from the wrapped ConnectionWrapper
-                target = getattr(self.__wrapped, method)
-                target(*args)
-                res = self.__wrapped.fetchalltuples()
-                if not isinstance(res, list):
-                    # In __senddata we pop/del from a list so a tuple won't
-                    # work
-                    res = list(res)
-                self.__results[client] = (self.__wrapped.resultnames(), res)
-            self.__toserver.task_done()
+            (replyto, method, args) = self.__toserver.get()
+            try:
+                if method == "#get":
+                    self.__senddata(replyto, *args)
+                elif method.startswith("_userfunc_"):
+                    target = getattr(self, method)
+                    target(*args)
+                    replyto.put("USERFUNC")
+                elif method == "close":
+                    target = getattr(self.__wrapped, method)
+                    target(*args)  # Probably no arguments anyway, but ...
+                else:  # it must be a function from the wrapped ConnectionWrapper
+                    target = getattr(self.__wrapped, method)
+                    target(*args)
+                    res = self.__wrapped.fetchalltuples()
+                    if not isinstance(res, list):
+                        # In __senddata we pop/del from a list so a tuple won't
+                        # work
+                        res = list(res)
+                    self.__results[replyto] = (self.__wrapped.resultnames(), res)
+            finally:
+                self.__toserver.task_done()
             if method == "close":
+                self.__results.pop(replyto, None)
                 return

@@ -80,7 +80,7 @@ class BulkFactTable(_BaseBulkloadable):
           bulkloader by its name instead of as a file-like object. This is,
           e.g., necessary when the bulk loading is invoked through SQL
           (instead of directly via a method on the PEP249 driver). It is
-          also necessary if the bulkloader runs in another process
+          also necessary if the bulkloader runs in another thread
           (for example, when if the BulkFactTable is wrapped by a
           DecoupledFactTable and invokes the bulkloader on a shared
           connection wrapper). Default: False

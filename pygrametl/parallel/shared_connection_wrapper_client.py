@@ -24,7 +24,7 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-import copy
+from queue import Queue
 
 import pygrametl
 
@@ -35,54 +35,38 @@ class SharedConnectionWrapperClient:
     Users should not create a SharedConnectionWrapperClient directly, but
     instead use shareconnectionwrapper to do this.
 
-    Each process should get its own SharedConnectionWrapper by calling
+    Each thread should get its own SharedConnectionWrapper by calling
     the copy()/new() method.
     """
 
-    def __init__(
-        self,
-        toserver,
-        fromserver,
-        freelines,
-        connectionmodule,
-        userfuncnames=(),
-    ):
+    def __init__(self, toserver, connectionmodule, userfuncnames=()):
         self.nametranslator = lambda s: s
-        self.__clientid = None
         self.__toserver = toserver
-        self.__fromserver = fromserver
-        self.__freelines = freelines
+        self.__fromserver = Queue()
         self.__connectionmodule = connectionmodule
         self.__userfuncnames = userfuncnames
+        self.__createalluserfuncs()
         if pygrametl._defaulttargetconnection is None:
             pygrametl._defaulttargetconnection = self
 
-    def __getstate__(self):
-        res = self.__dict__.copy()
-        res["_SharedConnectionWrapperClient__clientid"] = None
+    def __copy__(self):
+        res = self.__class__.__new__(self.__class__)
+        res.nametranslator = self.nametranslator
+        res.__toserver = self.__toserver
+        res.__fromserver = Queue()
+        res.__connectionmodule = self.__connectionmodule
+        res.__userfuncnames = self.__userfuncnames
+        res.__createalluserfuncs()
         return res
 
-    def __setstate__(self, state):
-        self.__dict__.update(state)
-        self.__createalluserfuncs()  # A new self exists now
-
-    def __del__(self):
-        if self.__clientid is not None:
-            self.__freelines.put(self.__clientid)
-
-    def __connecttoSCWserver(self):
-        self.__clientid = self.__freelines.get()
-
     def __enqueue(self, method, *args):
-        if self.__clientid is None:
-            self.__connecttoSCWserver()
-        self.__toserver.put((self.__clientid, method, args))
+        self.__toserver.put((self.__fromserver, method, args))
 
     def __getrows(self, amount):
-        # TODO:Should exceptions be transferred to the client and received
+        # TODO: Should exceptions be transferred to the client and received
         # here?
         self.__enqueue("#get", amount)
-        return self.__fromserver[self.__clientid].get()
+        return self.__fromserver.get()
 
     def __join(self):
         self.__toserver.join()
@@ -95,15 +79,14 @@ class SharedConnectionWrapperClient:
         def userfunction(*args):
             self.__enqueue("_userfunc_" + funcname, *args)
             # Wait for the userfunc to finish...
-            # OK after __enqueue
-            res = self.__fromserver[self.__clientid].get()
+            res = self.__fromserver.get()
             assert res == "USERFUNC"
 
         return userfunction
 
     def copy(self):
         """Create a new copy of the SharedConnectionWrapper (same as new)"""
-        return copy.copy(self)
+        return self.__copy__()
 
     def new(self):
         """Create a new copy of the SharedConnectionWrapper (same as copy)"""
@@ -181,7 +164,7 @@ class SharedConnectionWrapperClient:
         pygrametl.endload()
 
         # Finish all the tasks added to __toserver by endload() before adding
-        # commit as JoinableQueue does not guarantee FIFO for multiple writers.
+        # commit so all pending operations complete first.
         self.__join()
         self.__enqueue("commit")
         self.__join()
@@ -189,6 +172,7 @@ class SharedConnectionWrapperClient:
     def close(self):
         """Close the connection to the database,"""
         self.__enqueue("close")
+        self.__join()
 
     def rollback(self):
         """Rollback the transaction."""

@@ -4,45 +4,59 @@ Parallel
 ========
 pygrametl provides multiple abstractions to simplify the creation of parallel
 ETL flow, to take advantage of modern multi-core and multi-processor systems.
-Firstly, any :mod:`.datasources` can be read in a separate process using
+Firstly, any :mod:`.datasources` can be read in a separate thread using
 :class:`.ProcessSource`. Further parallelism can be archived by decoupling
-tables from the main process and allowing these decoupled tables to communicate
-with each other without interrupting the main process. Tables can also be
-partitioned so operations on large tables can be performed by multiple
-processes. Both decoupled tables and partitioning tables can be found in the
-:mod:`.tables` module. To support database connections from multiple decoupled
-tables any :class:`.ConnectionWrapper` must be wrapped by the function
+tables from the main thread and allowing these decoupled tables to communicate
+with each other without interrupting the main thread. Tables can also be
+partitioned so operations on large tables can be performed by multiple threads.
+Both decoupled tables and partitioning tables can be found in the :mod:`.tables`
+module. To support database connections from multiple decoupled tables any
+:class:`.ConnectionWrapper` must be wrapped by the function
 :func:`.shareconnectionwrapper` before being used by multiple decoupled tables.
 
 pygrametl also provides abstractions for running functions in parallel. The
 decorator :func:`.splitpoint` can be used to annotate functions that should run
-in separate processes. This supplements the decoupled tables, as many
+in separate threads. This supplements the decoupled tables, as many
 transformations are done in a set of functions before they are inserted into a
 database table. Splitpoints can be synchronized using the function
 :func:`.endsplits()`. The function :func:`.createflow` can be used to create a
-sequence of functions that run in separate processes. In a flow a row is first
+sequence of functions that run in separate threads. In a flow a row is first
 given to the first function, then the second, and so forth. This also means the
 passed row must be modified as the functions return values are ignored.
 
 .. note::
-   pygrametl supports executing parallel ETL flows on platforms that start new
-   processes using `fork
-   <https://docs.python.org/3/library/multiprocessing.html#contexts-and-start-methods>`__.
-   The method used by CPython to start a process can be determined using
-   :func:`.multiprocessing.get_start_method`. Unix-like operating systems
-   generally use `fork` by default, but some must be configured to use `fork`
-   through :func:`.multiprocessing.set_start_method`. Microsoft Windows does
-   not support `fork`, thus a Unix-like environment must be installed, e.g.,
-   using `Windows Subsystem for Linux
-   <https://learn.microsoft.com/en-us/windows/wsl/>`__.
+   pygrametl's parallel abstractions use Python threads. On CPython with the
+   GIL enabled, threads cannot execute Python code in parallel, but they can
+   still overlap I/O and database waits. For CPU-bound ETL work, use a
+   free-threaded CPython build, such as Python 3.15t with the GIL disabled.
+
+
+Thread Safety
+-------------
+The parallel primitives are designed to be used from multiple threads and do
+not rely on the GIL for correctness. :class:`.ProcessSource` and
+:class:`.DynamicForEachSource` use thread-safe queues, :func:`.splitpoint` and
+:func:`.createflow` use worker threads with synchronized queues and events, and
+:func:`.getsharedsequencefactory` allocates disjoint number ranges under a
+lock. Decoupled table calls are copied before they are sent to the worker
+thread, and each :class:`.DecoupledDimension` or :class:`.DecoupledFactTable`
+has a dedicated worker thread. :func:`.shareconnectionwrapper` serializes access
+to a single database connection; each thread should call ``copy()`` on the
+returned client to get its own client instance.
+
+Individual table objects such as :class:`.Dimension` and :class:`.FactTable` are
+not intended to be mutated concurrently by multiple application threads. Use
+decoupled tables or give each thread its own table object when concurrent
+writes are needed.
 
 
 ProcessSource
 -------------
-:class:`.ProcessSource` is a data source that allows other data sources to be
-iterated through in a separate process. A data source in pygrametl is a set of
-abstraction that provides access to multiple types of data through a normal
-Python iterator. For more information about data sources see :ref:`datasources`.
+:class:`.ProcessSource` (also available as :class:`.ThreadSource`) is a data
+source that allows other data sources to be iterated through in a separate
+thread. A data source in pygrametl is a set of abstractions that provides access
+to multiple types of data through a normal Python iterator. For more information
+about data sources see :ref:`datasources`.
 
 .. code-block:: python
 
@@ -71,7 +85,7 @@ Python iterator. For more information about data sources see :ref:`datasources`.
     # A set of computational expensive functions are needed to transform the
     # facts before they can be inserted into the fact table. Each function must
     # be defined as func(row) so a TransformationSource can combine them before
-    # they are passed to ProcessSource and run in another process
+    # they are passed to ProcessSource and run in another thread
     def convertReals(row):
 	# Converting a string encoding of a float to an integer must be done in
 	# two steps, first it must be converted to a float and then to an integer
@@ -85,13 +99,13 @@ Python iterator. For more information about data sources see :ref:`datasources`.
     # In the transformation we use three data sources to retrieve rows from
     # sales.csv, first CSVSource to read the csv file, then
     # TransformationSource to transform the rows, and lastly ProcessSource to
-    # do both the reading and transformation in another process
+    # do both the reading and transformation in another thread
     sales = CSVSource(f=open('sales.csv'), delimiter=',')
     transSales = TransformingSource(sales, convertReals, trimProductname)
     salesProcess = ProcessSource(transSales)
 
     # While the list of sales are being read and transformed by the spawned
-    # process, the main process is occupied with pre-loading the product dimension
+    # thread, the main thread is occupied with pre-loading the product dimension
     # with data from product.csv
     products = CSVSource(f=open('product.csv'), delimiter=',')
     for row in products:
@@ -108,7 +122,7 @@ Python iterator. For more information about data sources see :ref:`datasources`.
 In the above example, we use a :class:`.ProcessSource` to transform a set of rows
 from sales.csv while we fill the product dimension with data. As the use of a
 :class:`.ProcessSource` adds additional overhead to the iterator, seeing as rows
-must be transferred in batches from another process, other computations should
+must be transferred in batches from another thread, other computations should
 be performed in between the creation and use of the data source to allow for
 data to be read, transformed, and transferred.
 
@@ -155,8 +169,8 @@ database instead.
     conn = ConnectionWrapper(connection=pgconn)
     shrdconn = shareconnectionwrapper(targetconnection=conn)
 
-    # The product dimension is decoupled and runs in a separate process allowing
-    # it to be accessed by other decoupled tables without using the main process
+    # The product dimension is decoupled and runs in a separate thread allowing
+    # it to be accessed by other decoupled tables without using the main thread
     productDimension = DecoupledDimension(
 	CachedDimension(
 	    name='product',
@@ -171,7 +185,7 @@ database instead.
 
     # The fact table is also decoupled in order to consume the values returned
     # from the methods called on the product dimension without blocking the main
-    # process while waiting for the database. Thus allowing the main process to
+    # thread while waiting for the database. Thus allowing the main thread to
     # perform other operations needed before a full fact is ready
     factTable = DecoupledFactTable(
 	FactTable(
@@ -207,10 +221,10 @@ real-world application, tuning of queues and buffers should be done to match the
 underlying hardware to maximize the performance of the parallel ETL flow.
 Although the example uses an instance of :class:`.Dimension` and
 :class:`.FactTable` for simplicity, it is supported for all types of dimensions
-and fact tables, except :class:`.SubprocessFactTable` on CPython as it already
-runs in its own process. Decoupling of tables requiring a large amount of
+and fact tables, except :class:`.SubprocessFactTable` as it runs in its own
+process and cannot be decoupled. Decoupling of tables requiring a large amount of
 processing when their methods are called, like a :class:`.SnowflakedDimension`,
-can help increase performance due to not blocking the main process while waiting
+can help increase performance due to not blocking the main thread while waiting
 on the database performing the joins.
 
 If any user-defined function needs to access the database and be synchronized
@@ -253,7 +267,7 @@ Partitioning Tables
 If a particular dimension or fact table requires more processing than the other
 tables, it can be beneficial to partition it into multiple partitions. Thus
 allowing operations to be conducted on one table in parallel to reduce the time
-needed to process that particular table. pygrametl supports partitioning of
+needed to thread that particular table. pygrametl supports partitioning of
 tables through multiple features. Firstly, the classes
 :class:`.DimensionPartitioner` and :class:`.FactTablePartitioner` automates the
 partitioning of rows for multiple decoupled dimensions or fact tables. How to do
@@ -262,9 +276,9 @@ the partitioning is determined by a partitioning function with the signature
 function is used as documented in the API. Secondly, to ensure that unique
 surrogate keys are assigned to all rows in a partitioned table, a shared
 sequence factory can be created using the function
-:func:`.getsharedsequencefactory`. Each parallel process is then given a unique
+:func:`.getsharedsequencefactory`. Each parallel thread is then given a unique
 set of numbers to use as surrogate keys, ensuring that all surrogate keys are
-unique despite being assigned by separate processes.
+unique despite being assigned by separate threads.
 
 .. code-block:: python
 
@@ -293,7 +307,7 @@ unique despite being assigned by separate processes.
     idfactory = getsharedsequencefactory(0)
 
     # The product dimension must use the sharedsequencefactory to ensure that
-    # the two processes do not assign overlapping surrogate key to the rows
+    # the two threads do not assign overlapping surrogate key to the rows
     productDimensionOne = DecoupledDimension(
 	CachedDimension(
 	    name='product',
@@ -357,7 +371,7 @@ unique despite being assigned by separate processes.
 
 The above example shows how to partition the data of the product dimension to
 multiple decoupled tables. This allows operations on the dimension to be
-performed by two different processes. The rows are partitioned using hash
+performed by two different threads. The rows are partitioned using hash
 partitioning on the attribute :attr:`name`. A shared sequence factory is used to
 provide surrogate keys for the product dimension, as using a self-incrementing
 key would assign the same value to multiple rows. This is not needed for the
@@ -368,18 +382,18 @@ Splitpoints
 -----------
 As CPU intensive operations are often performed in user-defined functions, the
 decorator :func:`.splitpoint` is provided. This decorator functions in much the
-same way as decoupled classes do for tables, as a number of processes are
-spawned to run the function. The number of processes to spawn can be passed to
-the decorator, allowing more processes to be created for functions with a longer
-run time. The first time a function with a decorator is called, a process is
-created to handle the call. This is done until the number of created processes
-matches the argument given to the decorator. Then, if a process is not available,
-the call and its arguments are added to a :class:`.queue` shared by the process
+same way as decoupled classes do for tables, as a number of threads are
+spawned to run the function. The number of threads to spawn can be passed to
+the decorator, allowing more threads to be created for functions with a longer
+run time. The first time a function with a decorator is called, a thread is
+created to handle the call. This is done until the number of created threads
+matches the argument given to the decorator. Then, if a thread is not available,
+the call and its arguments are added to a :class:`.queue` shared by the thread
 created for the splitpoint. If a split function calls another function that
 requires synchronization it can be annotated with a new splitpoint with one as
-the argument, specifying that only one process is allowed to call this function
+the argument, specifying that only one thread is allowed to call this function
 at a time. To ensure all annotated functions are finished, the function
-:func:`.endsplits` must be called, which joins all processes created by split
+:func:`.endsplits` must be called, which joins all threads created by split
 points up to that point.
 
 .. code-block:: python
@@ -404,57 +418,57 @@ points up to that point.
 	)
 
 
-    # Five processes are created to run this function, so five rows can be
-    # transformed at the same time. If no processes are available, the row
-    # is added to a queue and transformed when a process becomes idle
+    # Five threads are created to run this function, so five rows can be
+    # transformed at the same time. If no threads are available, the row
+    # is added to a queue and transformed when a thread becomes idle
     @splitpoint(instances=5)
     def performExpensiveTransformations(row):
 	# Do some (expensive) transformations...
 
-	# As multiple processes perform the operation inside this function, a second
+	# As multiple threads perform the operation inside this function, a second
 	# function must be created to synchronize inserting rows into the database
 	insertRowIntoData(row)
 
 
     # The function is annotated with an argument-free splitpoint, so its argument
-    # becomes one, thereby specifying that this function should run in one process
+    # becomes one, thereby specifying that this function should run in one thread
     @splitpoint
     def insertRowIntoData(row):
 	factTable.insert(row)
 
 
-    # The CSV file is read by the main process, then each row is transformed by
-    # one of five processes, before being added to the database by a sixth process
+    # The CSV file is read by the main thread, then each row is transformed by
+    # one of five threads, before being added to the database by a sixth thread
     for row in sales:
 	performExpensiveTransformations(row)
 
     # To ensure that all splitpoint annotated functions are finished before
     # the ETL flow is terminated, the function endsplits must be called as it
-    # joins all the processes created by splitpoints up to this point
+    # joins all the threads created by splitpoints up to this point
     endsplits()
     conn.commit()
     conn.close()
 
 The above example shows how to use splitpoints. Here, a very computationally
 expensive function is annotated with a :attr:`splitpoint` which is given the
-argument five, allowing five processes to run the function at the same time. The
-second :attr:`splitpoint` without an argument ensures that only one process is
+argument five, allowing five threads to run the function at the same time. The
+second :attr:`splitpoint` without an argument ensures that only one thread is
 allowed to execute that function at a time, so even though it is called from
-:func:`.performExpensiveTransformation` only one process can insert rows into
+:func:`.performExpensiveTransformation` only one thread can insert rows into
 the fact table at the same time. Should the operations on the fact table become
 a bottleneck, it could be partitioned using :class:`.FactTablePartitioner`. To
 ensure that all splitpoints have finished execution, the function
 :func:`.endsplits` is executed, which joins all splitpoints, before the database
 connection is closed.
 
-As splitpoint annotated functions run in separate processes, any values they
-return are not available to the process calling them. To work around this
+As splitpoint annotated functions run in separate threads, any values they
+return are not available to the thread calling them. To work around this
 restriction a queue can be passed as an argument to :attr:`splitpoint` in which
 the split function's returned values will be added.
 
 .. code-block:: python
 
-    from multiprocessing import Queue
+    from queue import Queue
 
     from pygrametl.datasources import CSVSource
     from pygrametl.parallel import splitpoint, endsplits
@@ -498,7 +512,7 @@ the split function's returned values will be added.
 
     # To ensure that all splitpoint annotated functions are finished before
     # the ETL flow is terminated, the function endsplits must be called as it
-    # joins all the process created by splitpoints up to this point
+    # joins all the threads created by splitpoints up to this point
     endsplits()
 
 
@@ -506,7 +520,7 @@ Flows
 -----
 Another way to parallelize transformations is to use flows. In pygrametl, a flow
 is a sequence of functions with the same interface, each running in its own
-separate process, and where each function calls the next function in the
+separate thread, and where each function calls the next function in the
 sequence. A flow can be created from multiple different functions using the
 :func:`.createflow` function. After a flow is created it can be called just like
 any other function. Internally, the arguments are passed from the first function
@@ -554,7 +568,7 @@ and not as single values to reduce the overhead of synchronization.
     flow = createflow(normaliseProductNames, convertPriceToThousands)
 
 
-    # The data is read from product.csv in a splitpoint so the main process
+    # The data is read from product.csv in a splitpoint so the main thread
     # does not have to both read the input data and load it into the table
     @splitpoint
     def producer():
@@ -566,7 +580,7 @@ and not as single values to reduce the overhead of synchronization.
 	flow.close()
 
 
-    # The producer is called and the separate process starts to read the input
+    # The producer is called and the separate thread starts to read the input
     producer()
 
     # The simplest way to extract rows from a flow is just to iterate over it,
@@ -578,8 +592,8 @@ and not as single values to reduce the overhead of synchronization.
 
 A flow is used in the above example to combine multiple functions, each
 transforming the rows from product.csv. By creating a flow with these functions,
-a process is created for each to increase the ETL flows throughput. The overhead
+a thread is created for each to increase the ETL flows throughput. The overhead
 of transferring data between the functions is reduced through batching. Rows
 are provided to the flow in function :func:`producer`, which runs in a separate
-process using a splitpoint so the main process can load the transformed rows
+thread using a splitpoint so the main thread can load the transformed rows
 into the database by iterating over the flow.

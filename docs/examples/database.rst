@@ -13,8 +13,8 @@ in that row.
 Connection Wrappers
 -------------------
 Multiple connection wrappers are provided by the pygrametl framework to allow
-:PEP:`249` connections to be used uniformly, and to allow multiple threads and
-processes to use the connection safely. In addition, the connection wrappers
+:PEP:`249` connections to be used uniformly, and to allow multiple threads to
+use the connection safely. In addition, the connection wrappers
 automatically convert from the pyformat parameter style used by pygrametl to any
 of the other parameter styles defined in :PEP:`249#paramstyle`. To simplify the
 use of database connections, the first connection wrapper created is set as the
@@ -30,15 +30,14 @@ database.
 pygrametl. Its interface is an abstraction on top of database operations and
 provides methods, among others, for executing statements, iterating over
 returned rows, and committing transactions. Note however that a connection
-wrapper cannot be used by multiple threads or processes in parallel. To ensure
-that database access is performed correctly in a parallel ETL program without
-burdening the user with the task, the class
-:class:`.parallel.SharedConnectionWrapperClient` is provided. This class can be
-created from an existing connection wrapper using the function
-:func:`.parallel.shareconnectionwrapper`. Each separate process can then be
-given a unique copy of the shared connection to access the database safely in
-parallel. For more information about the parallel capabilities of pygrametl see
-:ref:`parallel`.
+wrapper cannot be used by multiple threads in parallel. To ensure that database
+access is performed correctly in a parallel ETL program without burdening the
+user with the task, the class :class:`.parallel.SharedConnectionWrapperClient`
+is provided. This class can be created from an existing connection wrapper using
+the function :func:`.parallel.shareconnectionwrapper`. Each separate thread can
+then be given a unique copy of the shared connection to access the database
+safely in parallel. For more information about the parallel capabilities of
+pygrametl see :ref:`parallel`.
 
 
 Experimental Connection Wrappers
@@ -55,4 +54,4 @@ For most usage :class:`.ConnectionWrapper` will likely provide better
 performance compared to the background version. Furthermore, a connection
 wrapper used in a parallel ETL program should always be wrapped using
 :func:`.parallel.shareconnectionwrapper` to ensure safe parallel database
-access, which itself runs the connection wrapper in a separate process.
+access, which itself runs the connection wrapper in a separate server thread.

@@ -24,29 +24,36 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-from .helper import Process, Queue
+from .helper import Queue, Thread
+
+_STOP = object()
+_EXCEPTION = object()
 
 
 class ProcessSource:
-    """A class for iterating another source in a separate process"""
+    """A class for iterating another source in a separate worker thread."""
 
     def __init__(self, source, batchsize=500, queuesize=20):
         """Arguments:
 
         - source: the source to iterate
-        - batchsize: the number of rows passed from the worker process each
+        - batchsize: the number of rows passed from the worker thread each
           time it passes on a batch of rows. Must be positive. Default: 500
         - queuesize: the maximum number of batches that can wait in a queue
-          between the processes. 0 means unlimited. Default: 20
+          between the worker and consumer threads. 0 means unlimited.
+          Default: 20
         """
         if not isinstance(batchsize, int) or batchsize < 1:
             raise ValueError("batchsize must be a positive integer")
         self.__source = source
         self.__batchsize = batchsize
         self.__queue = Queue(queuesize)
-        p = Process(target=self.__worker)
-        p.name = "Process for ProcessSource"
-        p.start()
+        self.__thread = Thread(
+            target=self.__worker,
+            name="Thread for ProcessSource",
+            daemon=True,
+        )
+        self.__thread.start()
 
     def __worker(self):
         batch = []
@@ -59,21 +66,25 @@ class ProcessSource:
             # We're done. Send the batch if it has any data and a signal
             if batch:
                 self.__queue.put(batch)
-            self.__queue.put("STOP")
+            self.__queue.put(_STOP)
         except Exception as e:
             if batch:
                 self.__queue.put(batch)
-            self.__queue.put("EXCEPTION")
+            self.__queue.put(_EXCEPTION)
             self.__queue.put(e)
 
     def __iter__(self):
         while True:
             data = self.__queue.get()
-            if data == "STOP":
+            if data is _STOP:
                 break
-            elif data == "EXCEPTION":
+            elif data is _EXCEPTION:
                 exc = self.__queue.get()
                 raise exc
-            # else we got a list of rows from the other process
+            # else we got a list of rows from the worker thread
             for row in data:
                 yield row
+
+
+# Descriptive alias for the thread-based implementation.
+ThreadSource = ProcessSource

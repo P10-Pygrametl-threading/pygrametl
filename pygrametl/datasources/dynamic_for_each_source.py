@@ -36,7 +36,7 @@ class DynamicForEachSource:
 
     The user must provide a function that when called with a single argument,
     returns a new source to iterate. A DynamicForEachSource instance can be
-    given to several ProcessSource instances.
+    given to several ProcessSource or ThreadSource instances.
     """
 
     def __init__(self, seq, callee):
@@ -50,19 +50,19 @@ class DynamicForEachSource:
           be iterated by this source. the function is called once for every
           element in seq.
         """
-        self.__queue = Queue()  # a multiprocessing.Queue
+        self.__queue = Queue()
         if not callable(callee):
             raise TypeError("callee must be callable")
         self.__callee = callee
         for e in seq:
-            # put them in a safe queue such that this object can be used from
-            # different fork'ed processes
+            # put them in a thread-safe queue such that this object can be used
+            # by several worker threads
             self.__queue.put(e)
 
     def __iter__(self):
         while True:
             try:
-                arg = self.__queue.get(False)
+                arg = self.__queue.get_nowait()
                 src = self.__callee(arg)
                 for row in src:
                     yield row

@@ -24,128 +24,31 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-import multiprocessing
-import os
-import sys
-from queue import Empty
+import threading
+from queue import Queue
 
-import pygrametl
-
-# This module assumes processes inherit state through fork. Thus, it
-# requires that the platform supports the fork start method. The start
-# method is not set to fork when Sphinx is building the documentation as it
-# prevents Windows from doing so.
-if (
-    multiprocessing.get_start_method(allow_none=True) != "fork"
-    and os.environ.get("SPHINX_BUILD") != "1"
-):
-    try:
-        multiprocessing.set_start_method("fork")
-    except (AttributeError, ValueError):
-        # fork is not available on this platform
-        pass
-
-_masterpid = os.getpid()  # the first to import parallel
-_toterminator = None
+_FLOW_CLOSED = object()
+_splitno = threading.local()
 
 
-def _getexitfunction():
-    """Return a function that halts the execution of pygrametl.
-
-    pygrametl uses the function as excepthook in spawned processes such that
-    an uncaught exception halts the entire execution.
-    """
-    # See if the os module provides functions to kill process groups;
-    # this should be the case on UNIX.
-    import signal
-
-    if hasattr(os, "getpgrp") and hasattr(os, "killpg"):
-
-        def unixexitfunction():
-            procgrp = os.getpgrp()
-            os.killpg(procgrp, signal.SIGTERM)
-
-        return unixexitfunction
-
-    # else, we are on a platform that does not allow us to kill a group.
-    # We make a special process that gets the pids of all calls to
-    # this procedure. The function we return, informs this process to kill
-    # all processes it knows about.
-
-    # set up the terminator
-    global _toterminator
-    if _toterminator is None:
-        _toterminator = multiprocessing.Queue()
-
-        def terminatorfunction():
-            pids = {_masterpid}
-            while True:
-                item = _toterminator.get()
-                if isinstance(item, int):
-                    pids.add(item)
-                else:
-                    # We take it as a signal to kill all
-                    for p in pids:
-                        # we don't know which signals exist; use 9
-                        os.kill(p, 9)
-                    return
-
-        terminatorprocess = multiprocessing.Process(target=terminatorfunction)
-        terminatorprocess.daemon = True
-        terminatorprocess.start()
-
-    # tell the terminator about this process
-    _toterminator.put(os.getpid())
-
-    # return a function that tells the terminator to kill all known processes
-    def exitfunction():
-        _toterminator.put("TERMINATE")
-
-    return exitfunction
-
-
-def _getexcepthook():
-    "Return a function that can be used as except hook for uncaught exceptions."
-    if not sys.argv[0]:
-        # We are in interactive mode and don't want to terminate
-        return sys.excepthook
-    # else create a function that terminates all spawned processes and this
-    # in case of an uncaught exception
-    exit = _getexitfunction()
-
-    def excepthook(exctype, excvalue, exctraceback):
-        import traceback
-
-        sys.stderr.write("An uncaught exception occured. Terminating pygrametl.\n")
-        traceback.print_exception(exctype, excvalue, exctraceback)
-        exit()
-
-    return excepthook
-
-
-splitno = None
-
-
-def _splitprocess(func, input, output, splitid):
-    # The target of a process created for a splitpoint
-    global splitno
-    splitno = splitid
-    pygrametl.parallel.splitno = splitid
-    sys.excepthook = _getexcepthook()  # To handle uncaught exceptions and halt
-    (args, kw) = input.get()
+def _splitworker(func, input_queue, output, splitid):
+    _splitno.value = splitid
     while True:
-        res = func(*args, **kw)
-        if output is not None:
-            output.put(res)
-        input.task_done()
-        (args, kw) = input.get()
+        args, kw = input_queue.get()
+        try:
+            res = func(*args, **kw)
+            if output is not None:
+                output.put(res)
+        finally:
+            input_queue.task_done()
 
 
 _splitpointqueues = []
+_splitpointlock = threading.Lock()
 
 
 def splitpoint(*arg, **kwargs):
-    """To be used as an annotation to make a function run in a separate process.
+    """To be used as an annotation to make a function run in a separate thread.
 
     Each call of a @splitpoint annotated function f involves adding the
     request (and arguments, if any) to a shared queue. This can be
@@ -159,9 +62,9 @@ def splitpoint(*arg, **kwargs):
     | @splitpoint
     | def f(args):
 
-        `The simplest case. Makes f run in a separate process.
+        `The simplest case. Makes f run in a separate thread.
         All calls of f will return None immediately and f will be
-        invoked in the separate process.`
+        invoked in the separate thread.`
 
     | @splitpoint()
     | def g(args):
@@ -179,14 +82,13 @@ def splitpoint(*arg, **kwargs):
     - output: If given, it should be a queue-like object (offering the
       .put(obj) method). The annotated function's results will then be put
       in the output
-    - instances: Determines how many processes should run the function.
-      Each of the processes will have the value parallel.splitno set to
+    - instances: Determines how many threads should run the function.
+      Each of the threads will have the value parallel.splitno set to
       a unique value between 0 (incl.) and instances (excl.).
-    - queuesize: Given as an argument to a multiprocessing.JoinableQueue
-      which holds arguments to the annotated function while they wait for
-      an idle process that will pass them on to the annotated function.
-      The argument decides the maximum number of calls that can wait in the
-      queue. 0 means unlimited. Default: 0
+    - queuesize: Given as an argument to a queue.Queue which holds arguments
+      to the annotated function while they wait for an idle thread that will
+      pass them on to the annotated function. The argument decides the maximum
+      number of calls that can wait in the queue. 0 means unlimited. Default: 0
     """
 
     # We construct a function called decorator. We either return this
@@ -213,7 +115,7 @@ def splitpoint(*arg, **kwargs):
 
     def decorator(func):
         if instances < 1:
-            # A special case where there is no process so
+            # A special case where there is no thread so
             # we just call func directly
             def sillywrapper(*args, **kw):
                 res = func(*args, **kw)
@@ -221,19 +123,21 @@ def splitpoint(*arg, **kwargs):
                     output.put(res)
 
             return sillywrapper
-        # Else set up processes
-        input = multiprocessing.JoinableQueue(queuesize)
+
+        input_queue = Queue(queuesize)
         for n in range(instances):
-            p = multiprocessing.Process(
-                target=_splitprocess, args=(func, input, output, n)
+            thread = threading.Thread(
+                target=_splitworker,
+                args=(func, input_queue, output, n),
+                name="Thread-%d for %s" % (n, func.__name__),
+                daemon=True,
             )
-            p.name = "Process-%d for %s" % (n, func.__name__)
-            p.daemon = True
-            p.start()
-        _splitpointqueues.append(input)
+            thread.start()
+        with _splitpointlock:
+            _splitpointqueues.append(input_queue)
 
         def wrapper(*args, **kw):
-            input.put((args, kw))
+            input_queue.put((args, kw))
 
         return wrapper
 
@@ -247,36 +151,31 @@ def splitpoint(*arg, **kwargs):
 
 def endsplits():
     """Wait for all splitpoints to finish"""
-    for q in _splitpointqueues:
+    with _splitpointlock:
+        queues = list(_splitpointqueues)
+    for q in queues:
         q.join()
 
 
-def _flowprocess(func, input, output, inclosed, outclosed):
-    sys.excepthook = _getexcepthook()  # To handle uncaught exceptions and halt
-    retryingafterclose = False
-    while True:
-        try:
-            batch = input.get(True, 0.1)
-            for args in batch:
-                func(*args)
-            input.task_done()
-            output.put(batch)
-        except Empty:
-            if not inclosed.value:
-                # A new item may be on its way, so try again
-                continue
-            elif not retryingafterclose:
-                # After the get operation timed out, but before we got to here,
-                # an item may have been added before the closed mark got set,
-                # so we have to try again
-                retryingafterclose = True
-                continue
-            else:
-                # We have now tried get again after we saw the closed mark.
-                # There is no more data.
-                break
-    output.close()
-    outclosed.value = 1
+def _flowworker(func, input_queue, output_queue, output_closed):
+    closed = False
+    try:
+        while True:
+            batch = input_queue.get()
+            try:
+                if batch is _FLOW_CLOSED:
+                    closed = True
+                    output_queue.put(_FLOW_CLOSED)
+                    return
+                for args in batch:
+                    func(*args)
+                output_queue.put(batch)
+            finally:
+                input_queue.task_done()
+    finally:
+        if not closed:
+            output_queue.put(_FLOW_CLOSED)
+        output_closed.set()
 
 
 def _buildgroupfunction(funcseq):
@@ -291,16 +190,16 @@ def _buildgroupfunction(funcseq):
 
 
 def createflow(*functions, **options):
-    """Create a flow of functions running in different processes.
+    """Create a flow of functions running in different threads.
 
     A Flow object ready for use is returned.
 
-    A flow consists of several functions running in several processes.
+    A flow consists of several functions running in several threads.
     A flow created by
 
         flow = createflow(f1, f2, f3)
 
-    uses three processes. Data can be inserted into the flow by calling it
+    uses three threads. Data can be inserted into the flow by calling it
     as in flow(data). The argument data is then first processed by f1(data),
     then f2(data), and finally f3(data). Return values from f1, f2, and f3
     are *not* preserved, but their side-effects are. The functions in a flow
@@ -316,41 +215,37 @@ def createflow(*functions, **options):
     by calling its close method.
 
     Data processed by a flow can be fetched by calling get/getall or simply
-    iterating the flow. This can both be done by the process that inserted
-    data into the flow or by another (possibly concurrent) process. All
+    iterating the flow. This can both be done by the thread that inserted
+    data into the flow or by another (possibly concurrent) thread. All
     data in a flow should be fetched again as it otherwise will remain in
-    memory .
+    memory.
 
     Arguments:
 
     - *functions: A sequence of functions of sequences of functions.
-      Each element in the sequence will be executed in a separate process.
+      Each element in the sequence will be executed in a separate thread.
       For example, the argument (f1, (f2, f3), f4) leads to that
-      f1 executes in process-1, f2 and f3 execute in process-2, and f4
-      executes in process-3.
+      f1 executes in thread-1, f2 and f3 execute in thread-2, and f4
+      executes in thread-3.
       The functions in the sequence should all accept the same number of
       arguments.
     - **options: keyword arguments configuring details. The considered
       options are:
 
       - batchsize: an integer deciding how many function calls are "grouped
-        together" before they are passed on between processes. The default
-        is 500.
+        together" before they are passed on between threads. The default
+        is 25.
       - queuesize: an integer deciding the maximum number of batches
-        that can wait in a JoinableQueue between two different processes.
+        that can wait in a queue between two different threads.
         0 means that there is no limit.
-        The default is 25.
+        The default is 0.
 
     """
     from .flow import Flow
 
     # A special case
     if not functions:
-        return Flow(
-            [multiprocessing.JoinableQueue()],
-            [multiprocessing.Value("b", 0)],
-            1,
-        )
+        return Flow([Queue()], [threading.Event()], 1)
 
     # Create functions that invoke a group of functions if needed
     resultfuncs = []
@@ -369,52 +264,53 @@ def createflow(*functions, **options):
             resultfuncs.append(groupfunc)
 
     # resultfuncs are now the functions we need to deal with.
-    # Each function in resultfuncs should run in a separate process
+    # Each function in resultfuncs should run in a separate thread
     queuesize = ("queuesize" in options and options["queuesize"]) or 0
     batchsize = ("batchsize" in options and options["batchsize"]) or 25
     if batchsize < 1:
         batchsize = 25
-    queues = [multiprocessing.JoinableQueue(queuesize) for f in resultfuncs]
-    queues.append(multiprocessing.JoinableQueue(queuesize))  # for the results
-    closed = [multiprocessing.Value("b", 0) for q in queues]  # in shared mem
+    queues = [Queue(queuesize) for f in resultfuncs]
+    queues.append(Queue(queuesize))  # for the results
+    closed = [threading.Event() for q in queues]
     for i in range(len(resultfuncs)):
-        p = multiprocessing.Process(
-            target=_flowprocess,
+        thread = threading.Thread(
+            target=_flowworker,
             args=(
                 resultfuncs[i],
                 queues[i],
                 queues[i + 1],
-                closed[i],
                 closed[i + 1],
             ),
+            name="Thread-%d for flow" % i,
+            daemon=True,
         )
-        p.start()
+        thread.start()
 
     # Now create and return the object which allows data to enter the flow
     return Flow(queues, closed, batchsize)
 
 
 def shareconnectionwrapper(targetconnection, maxclients=10, userfuncs=()):
-    """Share a ConnectionWrapper between several processes/threads.
+    """Share a ConnectionWrapper between several threads.
 
     When Decoupled objects are used, they can try to update the DW at the same
     time. They can use several ConnectionWrappers to avoid race conditions, but
     this is not transactionally safe. Instead, they can use a "shared"
     ConnectionWrapper obtained through this function.
 
-    When a ConnectionWrapper is shared, it executes in a separate process,
-    ensuring that only one operation takes place at a time. This is hidden
-    from the users of the shared ConnectionWrapper. They see an interface
-    similar to the normal ConnectionWrapper.
+    When a ConnectionWrapper is shared, it executes in a separate server
+    thread, ensuring that only one operation takes place at a time. This is
+    hidden from the users of the shared ConnectionWrapper. They see an
+    interface similar to the normal ConnectionWrapper.
 
     When this method is called, it returns a SharedConnectionWrapperClient
-    which can be used as a normal ConnectionWrapper. Each process
+    which can be used as a normal ConnectionWrapper. Each thread
     (i.e., each Decoupled object) should, however, get a unique
     SharedConnectionWrapperClient by calling copy() on the returned
     SharedConnectionWrapperClient.
 
     Note that a shared ConnectionWrapper needs to hold the complete result of
-    each query in memory until it is fetched by the process that executed the
+    each query in memory until it is fetched by the thread that executed the
     query. Again, this is hidden from the users.
 
     It is also possible to add methods to a shared ConnectionWrapper when it
@@ -423,7 +319,7 @@ def shareconnectionwrapper(targetconnection, maxclients=10, userfuncs=()):
     the functions foo and bar are added to a shared ConnectionWrapper (by
     passing the argument userfuncs=(foo, bar) to shareconnectionwrapper),
     the returned SharedConnectionWrapperClient will offer the methods
-    foo and bar which when called will be running in the separate process
+    foo and bar which when called will be running in the separate server thread
     for the shared ConnectionWrapper. This is particularly useful for
     user-defined bulk loaders as used by BulkFactTable:
 
@@ -440,19 +336,16 @@ def shareconnectionwrapper(targetconnection, maxclients=10, userfuncs=()):
     Arguments:
 
     - targetconnection: a pygrametl ConnectionWrapper
-    - maxclients: the maximum number of concurrent clients. Default: 10
+    - maxclients: kept for backwards compatibility; each client owns its
+      response queue, so no fixed client limit is needed. Default: 10
     - userfuncs: a sequence of functions to add to the shared
       ConnectionWrapper. Default: ()
     """
     from .shared_connection_wrapper_client import SharedConnectionWrapperClient
     from .shared_connection_wrapper_server import SharedConnectionWrapperServer
 
-    toserver = multiprocessing.JoinableQueue(5000)
-    toclients = [multiprocessing.Queue() for i in range(maxclients)]
-    freelines = multiprocessing.Queue()
-    for i in range(maxclients):
-        freelines.put(i)
-    serverCW = SharedConnectionWrapperServer(targetconnection, toserver, toclients)
+    toserver = Queue(5000)
+    serverCW = SharedConnectionWrapperServer(targetconnection, toserver)
     userfuncnames = []
     for func in userfuncs:
         if not (
@@ -465,14 +358,14 @@ def shareconnectionwrapper(targetconnection, maxclients=10, userfuncs=()):
             raise ValueError("Illegal function name: " + func.__name__)
         setattr(serverCW, "_userfunc_" + func.__name__, func)
         userfuncnames.append(func.__name__)
-    serverprocess = multiprocessing.Process(target=serverCW.worker)
-    serverprocess.name = "Process for shared connection wrapper"
-    serverprocess.daemon = True
-    serverprocess.start()
-    module = targetconnection.getunderlyingmodule()
-    clientCW = SharedConnectionWrapperClient(
-        toserver, toclients, freelines, module, userfuncnames
+    serverthread = threading.Thread(
+        target=serverCW.worker,
+        name="Thread for shared connection wrapper",
+        daemon=True,
     )
+    serverthread.start()
+    module = targetconnection.getunderlyingmodule()
+    clientCW = SharedConnectionWrapperClient(toserver, module, userfuncnames)
     return clientCW
 
 
@@ -486,8 +379,7 @@ def getsharedsequencefactory(startvalue, intervallen=5000):
     arguments to g are ignored, but accepted. Thus g can be used as
     idfinder for [Decoupled]Dimensions.
 
-    The different g's can be used safely from different processes and
-    threads.
+    The different g's can be used safely from different threads.
 
     Arguments:
 
@@ -498,37 +390,29 @@ def getsharedsequencefactory(startvalue, intervallen=5000):
     """
     if startvalue is None:
         startvalue = 0
+    if intervallen < 1:
+        raise ValueError("intervallen must be positive")
 
-    # We use a Queue to ensure that intervals are only given to one deliverer
-    values = multiprocessing.Queue(10)
+    next_start = [startvalue]
+    lock = threading.Lock()
 
-    # A worker that fills the queue
-    def valuegenerator(nextval):
-        sys.excepthook = _getexcepthook()
-        while True:
-            values.put((nextval, nextval + intervallen))
-            nextval += intervallen
-
-    p = multiprocessing.Process(target=valuegenerator, args=(startvalue,))
-    p.daemon = True
-    p.start()
-
-    # A generator that repeatedly gets an interval from the queue and returns
-    # all numbers in that interval before it gets a new interval and goes on
-    # ...
-    def valuedeliverer():
-        while True:
-            interval = values.get()
-            for i in range(*interval):
-                yield i
-
-    # A factory method for the object the end-consumer calls
     def factory():
-        generator = valuedeliverer()  # get a unique generator
-        # The method called (i.e., the g) by the end-consumer
+        local_lock = threading.Lock()
+        nextvalue = 0
+        limit = 0
 
         def getnextseqval(*ignored):
-            return next(generator)
+            nonlocal nextvalue, limit
+            with local_lock:
+                if nextvalue >= limit:
+                    with lock:
+                        start = next_start[0]
+                        next_start[0] += intervallen
+                    nextvalue = start
+                    limit = start + intervallen
+                value = nextvalue
+                nextvalue += 1
+                return value
 
         return getnextseqval
 

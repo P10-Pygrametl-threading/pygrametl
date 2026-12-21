@@ -24,11 +24,14 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-from .helper import Empty
+import threading
+from queue import Empty
+
+from .helper import _FLOW_CLOSED
 
 
 class Flow:
-    """A Flow consists of different functions running in different processes.
+    """A Flow consists of different functions running in different threads.
     A Flow should be created by calling createflow.
     """
 
@@ -38,6 +41,10 @@ class Flow:
         self.__batchsize = batchsize
         self.__batch = []
         self.__resultbatch = []
+        self.__batchlock = threading.Lock()
+        self.__resultlock = threading.Lock()
+        self.__getlock = threading.Lock()
+        self.__eof = False
 
     def __iter__(self):
         try:
@@ -51,10 +58,13 @@ class Flow:
 
     def process(self, *args):
         "Insert arguments into the flow"
-        self.__batch.append(args)
-        if len(self.__batch) == self.__batchsize:
-            self.__queues[0].put(self.__batch)
-            self.__batch = []
+        with self.__batchlock:
+            if self.__closed[0].is_set():
+                raise ValueError("The flow is closed")
+            self.__batch.append(args)
+            if len(self.__batch) >= self.__batchsize:
+                self.__queues[0].put(self.__batch)
+                self.__batch = []
 
     def __oneortuple(self, thetuple):
         # If there is only one element in the given tuple, return that element;
@@ -74,27 +84,24 @@ class Flow:
         flow({'foo'0}, {'bar':1}) -- a tuple with those arguments is
         returned (with the side-effects of the flow preserved).
         """
-        if self.__resultbatch:
-            return self.__oneortuple(self.__resultbatch.pop())
+        with self.__getlock:
+            with self.__resultlock:
+                if self.__resultbatch:
+                    return self.__oneortuple(self.__resultbatch.pop())
+            if self.__eof:
+                raise Empty()
 
-        # Else fetch new data from the queue
-        retryingafterclose = False
-        while True:
-            try:
-                tmp = self.__queues[-1].get(True, 0.1)
+            # Else fetch new data from the queue
+            item = self.__queues[-1].get()
+            if item is _FLOW_CLOSED:
                 self.__queues[-1].task_done()
-                tmp.reverse()
-                self.__resultbatch = tmp
+                self.__eof = True
+                raise Empty()
+            self.__queues[-1].task_done()
+            item.reverse()
+            with self.__resultlock:
+                self.__resultbatch = item
                 return self.__oneortuple(self.__resultbatch.pop())
-            except Empty:
-                # See explanation in _flowprocess
-                if not self.__closed[-1].value:
-                    continue
-                elif not retryingafterclose:
-                    retryingafterclose = True
-                    continue
-                else:
-                    raise Empty()
 
     def getall(self):
         """Return all results in a single list.
@@ -116,16 +123,19 @@ class Flow:
 
     def close(self):
         "Close the flow. New entries can't be added, but computations continue."
-        if self.__batch:
-            self.__queues[0].put(self.__batch)
-            self.__batch = []  # Not really necessary, but ...
-        self.__queues[0].close()
-        self.__closed[0].value = 1
+        with self.__batchlock:
+            if self.__closed[0].is_set():
+                return
+            if self.__batch:
+                self.__queues[0].put(self.__batch)
+                self.__batch = []
+            self.__closed[0].set()
+            self.__queues[0].put(_FLOW_CLOSED)
 
     @property
     def finished(self):
         "Tells if the flow is closed and all computations have finished"
-        for v in self.__closed:
-            if not v.value:
+        for event in self.__closed:
+            if not event.is_set():
                 return False
         return True

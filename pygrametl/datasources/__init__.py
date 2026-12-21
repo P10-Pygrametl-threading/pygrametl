@@ -33,7 +33,7 @@ from .hash_joining_source import HashJoiningSource
 from .mapping_source import MappingSource
 from .merge_joining_source import MergeJoiningSource
 from .pandas_source import PandasSource
-from .process_source import ProcessSource
+from .process_source import ProcessSource, ThreadSource
 from .round_robin_source import RoundRobinSource
 from .sql_source import SQLSource
 from .sql_transforming_source import SQLTransformingSource
@@ -43,8 +43,6 @@ from .union_source import UnionSource
 from .unpivoting_source import UnpivotingSource
 
 BackgroundSource = ProcessSource  # for compatibility
-# The old thread-based BackgroundSource has been removed and
-# replaced by ProcessSource
 JoiningSource = HashJoiningSource  # for compatibility
 
 
@@ -63,6 +61,7 @@ __all__ = [
     "RoundRobinSource",
     "SQLSource",
     "SQLTransformingSource",
+    "ThreadSource",
     "TransformingSource",
     "TypedCSVSource",
     "UnionSource",

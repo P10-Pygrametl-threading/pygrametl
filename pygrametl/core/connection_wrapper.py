@@ -377,14 +377,3 @@ class ConnectionWrapper:
             return None
         else:
             return tuple([t[0] for t in self.__cursor.description])
-
-    def __getstate__(self):
-        # In case the ConnectionWrapper is pickled (to be sent to another
-        # process), we need to create a new cursor when it is unpickled.
-        res = self.__dict__.copy()
-        del res["_ConnectionWrapper__cursor"]  # a dirty trick, but...
-        return res
-
-    def __setstate__(self, dictdata):
-        self.__dict__.update(dictdata)
-        self.__cursor = self.__connection.cursor()
